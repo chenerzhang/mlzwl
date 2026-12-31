@@ -49,7 +49,7 @@
 | Lint      | ESLint            | 10.14.0   | flat config                         |
 | Lint 插件 | typescript-eslint | 8.72.1    | type-aware                          |
 | 格式化    | Prettier          | 3.9.10    | 行宽 120                            |
-| Git 钩子  | 不使用             | —         | 无 lefthook / husky，不阻断提交      |
+| Git 钩子  | 不使用            | —         | 无 lefthook / husky，不阻断提交     |
 | 单元测试  | Vitest            | 5.1.0     |                                     |
 | 端到端    | Playwright        | 1.65.0    |                                     |
 
@@ -62,7 +62,7 @@
 | 校验        | Zod                         | 4.6.7                         |
 | 数据库驱动  | `better-sqlite3`            | 13.0.3                        |
 | ORM         | Drizzle ORM + `drizzle-kit` | 0.45.4                        |
-| 上游 SDK    | `openhongguo`               | 0.1.0                         |
+| 上游 SDK    | `openhongguo`               | 0.4.2                         |
 | 视频解密    | `node:crypto`               | 内置                          |
 | HEIC 转码   | `heic-convert`              | 2.x（纯 JS WASM）             |
 | 图片缩放    | `sharp`                     | 最新                          |
@@ -309,21 +309,21 @@ async stream(@Param('episodeId') id: string, @Req() req: FastifyRequest, @Res() 
 
 对外只暴露自有接口，不透传上游松散 JSON。
 
-| 方法  | 路径                                   | 说明                                                                                 |
-| ----- | -------------------------------------- | ------------------------------------------------------------------------------------ |
-| `GET` | `/api/feed`                            | 首页推荐，游标分页                                                                   |
-| `GET` | `/api/search?keyword=&cursor=`         | 搜索                                                                                 |
-| `GET` | `/api/suggest?prefix=`                 | 搜索联想；上游失败降级为 200 + 空列表                                                |
-| `GET` | `/api/random`                          | 随机一部剧；候选池缓存 60 秒，空池返回 404 `no_random`                               |
-| `GET` | `/api/ranking/catalog`                 | 榜单目录：分区与榜单 id/名称，缓存 5 分钟                                            |
-| `GET` | `/api/ranking?content=&board=&cursor=` | 榜单条目，游标分页；名次用上游 `position`；非法 board 映射 400 `ranking_unavailable` |
-| `GET` | `/api/series/:id`                      | 剧集详情 + 分集列表                                                                  |
+| 方法  | 路径                                     | 说明                                                                                          |
+| ----- | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET` | `/api/feed`                              | 首页推荐，游标分页                                                                            |
+| `GET` | `/api/search?keyword=&cursor=`           | 搜索                                                                                          |
+| `GET` | `/api/suggest?prefix=`                   | 搜索联想；上游失败降级为 200 + 空列表                                                         |
+| `GET` | `/api/random`                            | 随机一部剧；候选池缓存 60 秒，空池返回 404 `no_random`                                        |
+| `GET` | `/api/ranking/catalog`                   | 榜单目录：分区与榜单 id/名称，缓存 5 分钟                                                     |
+| `GET` | `/api/ranking?content=&board=&cursor=`   | 榜单条目，游标分页；名次用上游 `position`；非法 board 映射 400 `ranking_unavailable`          |
+| `GET` | `/api/series/:id`                        | 剧集详情 + 分集列表                                                                           |
 | `GET` | `/api/episodes/:id/playback?definition=` | 返回自有 `streamUrl`、`spriteUrl`、`duration`、`availableDefinitions`，**不含**上游签名与密钥 |
-| `GET` | `/api/media/:episodeId?definition=`    | Range 流式播放；同时是下载入口（带 `content-length` 与 `accept-ranges: bytes`）      |
-| `GET` | `/api/cover/<token>`                    | HEIC → JPEG 代理，带缓存；令牌为上游地址的 AES-GCM 密文                              |
-| `GET` | `/api/sprite/:episodeId?sheet=N`       | 进度条雪碧图，JPEG                                                                   |
-| `GET` | `/api/health`                          | 健康检查：`ok`、上游三态、`apiVersion`、`deviceRegistered`、`uptimeSeconds`          |
-| `GET` | `/api/diagnostics`                     | 诊断：服务端日志最后 200 行（已脱敏）+ 版本 + 运行时长                               |
+| `GET` | `/api/media/:episodeId?definition=`      | Range 流式播放；同时是下载入口（带 `content-length` 与 `accept-ranges: bytes`）               |
+| `GET` | `/api/cover/<token>`                     | HEIC → JPEG 代理，带缓存；令牌为上游地址的 AES-GCM 密文                                       |
+| `GET` | `/api/sprite/:episodeId?sheet=N`         | 进度条雪碧图，JPEG                                                                            |
+| `GET` | `/api/health`                            | 健康检查：`ok`、上游三态、`apiVersion`、`deviceRegistered`、`uptimeSeconds`                   |
+| `GET` | `/api/diagnostics`                       | 诊断：服务端日志最后 200 行（已脱敏）+ 版本 + 运行时长                                        |
 
 **约束**：`/api/episodes/:id/playback` 返回的 `streamUrl` 必须指向 `/api/media/:episodeId`。浏览器永远看不到 `qznovelvod.com` 的签名 URL，也拿不到内容密钥。
 

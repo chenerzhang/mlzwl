@@ -63,8 +63,8 @@ importers:
         specifier: ^2.1.0
         version: 2.1.0
       openhongguo:
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.4.2
+        version: 0.4.2
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -2979,8 +2979,8 @@ packages:
     resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
     engines: {node: '>=14.0.0'}
 
-  openhongguo@0.1.0:
-    resolution: {integrity: sha512-J4dk5HIAboahkyHBQFsVbNnmRZqHIQOLfPUAR/Phq3X65/wmDYMepyNPJegPe+V8/iecUyVmyTX8fVs0iijUtA==}
+  openhongguo@0.4.2:
+    resolution: {integrity: sha512-EajwMng0WxpBNB3CRbkFJi7noIV3hBpnFyCEL8CjnifPn4P+QL514CMwhQDo6XtX097buXR8Tyq7CWE3CBR0KQ==}
     engines: {node: '>=20'}
 
   optionator@0.9.4:
@@ -5926,7 +5926,7 @@ snapshots:
 
   on-exit-leak-free@2.1.2: {}
 
-  openhongguo@0.1.0: {}
+  openhongguo@0.4.2: {}
 
   optionator@0.9.4:
     dependencies:

@@ -6,6 +6,16 @@
 
 ---
 
+> **2026-12 升级备注（现行状态）**：`openhongguo` 已升级到 npm 正式版 `0.4.2`。新版
+> `resolvePlayback` 原生走 V5 播放接口 `/novel/player/multi_video_model/player/v1`，
+> 并解析 `data["1004"][episodeId].video_model` / `data[episodeId].video_model`。本文
+> 记录 0.1.0 时期所需的 `video_model` → `multi_video_model` Transport 改写层已删除
+> （server 的 `playback-transport.ts` 与 Android `hg-adapter.js` 的改写逻辑），
+> `VideoModelCapture` 与 `hg-adapter.js` 改为按请求的 episode id 读取 V5 响应。
+> 下文相关段落保留为历史记录。
+
+---
+
 ## 1. 结论
 
 > **2026-11-13 23:00 修正（第二次）**：上一版「匿名设备拿不到播放源、换架构不能绕开」的结论**作废**。
@@ -18,26 +28,26 @@
 
 三个服务端能力搬到 App 的可行性（与上游策略无关，仍然成立）：
 
-| 服务端今天做的事 | 搬到 App 后的做法 | 证据 |
-| --- | --- | --- |
-| 调用上游 SDK、持有匿名设备档案 | 在 App 内跑同一份 `dist/openhongguo.wasm`（见 2.1） | `Transport` 可自定义，见 2.2；已实测可行 |
-| 还原 `spade_a` 得到内容密钥 | 已有现成实现 `shared/src/spade.ts` | `deriveContentKey()` 是纯函数 |
-| CENC 原地解密后输出明文流 | 已有一份实现，只差换掉 `node:crypto` | `server/src/media/cenc.ts` 仅一处平台依赖 |
+| 服务端今天做的事               | 搬到 App 后的做法                                   | 证据                                      |
+| ------------------------------ | --------------------------------------------------- | ----------------------------------------- |
+| 调用上游 SDK、持有匿名设备档案 | 在 App 内跑同一份 `dist/openhongguo.wasm`（见 2.1） | `Transport` 可自定义，见 2.2；已实测可行  |
+| 还原 `spade_a` 得到内容密钥    | 已有现成实现 `shared/src/spade.ts`                  | `deriveContentKey()` 是纯函数             |
+| CENC 原地解密后输出明文流      | 已有一份实现，只差换掉 `node:crypto`                | `server/src/media/cenc.ts` 仅一处平台依赖 |
 
 关键判断：**前两件几乎零成本，第三件是小改动。真正的工作量在播放器与 UI 重写，不在协议层。**
 2026-11-13 23:00 已用这三件在真实集上跑通全链路，见 7.1.2。
 
 **2026-11-13 已实测验证的部分**（Android 模拟器，见 7.1）：
 
-| 能力 | 结果 |
-| --- | --- |
-| WebView 内加载 6.5 MB WASM | 可行（下载 540–2051 ms，实例化 361–602 ms） |
-| Kotlin 侧 OkHttp 桥接 `Transport` | 可行（`discover` 返回 8–9 条真实数据） |
-| WebView 内 `fetch` 直连上游 | **被 CORS 拦截**，必须桥接 |
-| HEVC（`hvc1`）播放 | **可行**（1080x1920 实测出画面） |
-| 官网 SSR 明文 MP4（T8） | **失效**（`protectedPlayback: true`，无 `contentUrl`） |
-| 播放接口取内容密钥 | **已打通**（换 `multi_video_model/v1`，避开 `device_platform=android`+`aid=8662`） |
-| CENC 解密 + 1080p 出画面 | **已打通**（`shared/dist/spade.js` + `server/dist/media/cenc.js`，未改动） |
+| 能力                              | 结果                                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| WebView 内加载 6.5 MB WASM        | 可行（下载 540–2051 ms，实例化 361–602 ms）                                        |
+| Kotlin 侧 OkHttp 桥接 `Transport` | 可行（`discover` 返回 8–9 条真实数据）                                             |
+| WebView 内 `fetch` 直连上游       | **被 CORS 拦截**，必须桥接                                                         |
+| HEVC（`hvc1`）播放                | **可行**（1080x1920 实测出画面）                                                   |
+| 官网 SSR 明文 MP4（T8）           | **失效**（`protectedPlayback: true`，无 `contentUrl`）                             |
+| 播放接口取内容密钥                | **已打通**（换 `multi_video_model/v1`，避开 `device_platform=android`+`aid=8662`） |
+| CENC 解密 + 1080p 出画面          | **已打通**（`shared/dist/spade.js` + `server/dist/media/cenc.js`，未改动）         |
 
 【推导】最省力的路线仍是「Android WebView + 本地静态资源 + 原生桥接 Transport」，
 它能直接复用现有 `web/` 的 React 代码与全部 shared 逻辑。
@@ -69,10 +79,12 @@ github.com/beilunyang/openhongguo/internal/drm/spade.go
 `$SDK/dist/wasm_exec.js` 的启动检查只有四处硬依赖：
 
 ```js
-if (!globalThis.crypto)      throw new Error("globalThis.crypto is not available, polyfill required (crypto.getRandomValues only)");
-if (!globalThis.performance) throw new Error("globalThis.performance is not available, polyfill required (performance.now only)");
-if (!globalThis.TextEncoder) throw new Error("globalThis.TextEncoder is not available, polyfill required");
-if (!globalThis.TextDecoder) throw new Error("globalThis.TextDecoder is not available, polyfill required");
+if (!globalThis.crypto)
+  throw new Error('globalThis.crypto is not available, polyfill required (crypto.getRandomValues only)');
+if (!globalThis.performance)
+  throw new Error('globalThis.performance is not available, polyfill required (performance.now only)');
+if (!globalThis.TextEncoder) throw new Error('globalThis.TextEncoder is not available, polyfill required');
+if (!globalThis.TextDecoder) throw new Error('globalThis.TextDecoder is not available, polyfill required');
 ```
 
 `crypto.getRandomValues`、`performance.now`、`TextEncoder`、`TextDecoder` 在 Android WebView 与 Chrome 中均为标准能力。
@@ -90,11 +102,11 @@ export declare function nodeTransport(options?: { timeoutMs?: number }): Transpo
 
 `docs/reverse-engineering.md` 第 5 节记录了三条实测障碍。它们都是**浏览器**的限制，不是协议的限制。
 
-| 障碍 | 实测现象 | 原生 App 是否仍存在 |
-| --- | --- | --- |
-| `device_register` 无 CORS | `OPTIONS` 返回 404，无 `access-control-allow-*` | **不存在**。CORS 是浏览器强制策略，原生 HTTP 客户端不发起预检、不校验 `ACAO` |
-| API 预检被拒 | 带 `x-gorgon`/`x-medusa` 的 `OPTIONS` 返回 403 | **不存在**。同上，无预检这一步 |
-| 带 `Origin` 判未授权 | Node 侧加一个 `Origin` 头即 `AUTHENTICATION_REQUIRED` | **需注意**。这是服务端反盗链策略，与浏览器无关。原生客户端只要不发 `Origin` 就不触发 |
+| 障碍                      | 实测现象                                              | 原生 App 是否仍存在                                                                  |
+| ------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `device_register` 无 CORS | `OPTIONS` 返回 404，无 `access-control-allow-*`       | **不存在**。CORS 是浏览器强制策略，原生 HTTP 客户端不发起预检、不校验 `ACAO`         |
+| API 预检被拒              | 带 `x-gorgon`/`x-medusa` 的 `OPTIONS` 返回 403        | **不存在**。同上，无预检这一步                                                       |
+| 带 `Origin` 判未授权      | Node 侧加一个 `Origin` 头即 `AUTHENTICATION_REQUIRED` | **需注意**。这是服务端反盗链策略，与浏览器无关。原生客户端只要不发 `Origin` 就不触发 |
 
 第三条要单独说明：它**不是**「原生就没有了」，而是「原生默认不发 `Origin`，所以不触发」。这是行为差异，不是能力差异。
 
@@ -119,22 +131,22 @@ export declare function nodeTransport(options?: { timeoutMs?: number }): Transpo
 
 `server/src` 下的全部路由（`*.controller.ts`，排除测试）：
 
-| 路由 | 用途 | 能否搬到设备端 |
-| --- | --- | --- |
-| `GET /api/feed` | 首页推荐流 | ✅ 调 SDK 即可 |
-| `GET /api/search` | 搜索 | ✅ 同上 |
-| `GET /api/suggest` | 搜索联想 | ✅ 同上 |
-| `GET /api/ranking/catalog` | 榜单分区 | ✅ 同上 |
-| `GET /api/ranking` | 榜单内容 | ✅ 同上 |
-| `GET /api/random` | 随机一部 | ✅ 同上 |
-| `GET /api/series/:id` | 剧集详情 | ✅ 同上 |
-| `GET /api/series/:id/episodes` | 分集列表 | ✅ 同上 |
-| `GET /api/episodes/:id/playback` | 播放信息（含档位） | ✅ 同上 |
-| `GET /api/media/:episodeId` | 解密后的明文流，支持 Range | ⚠️ 见 3.2 |
-| `GET /api/cover/:token` | HEIC/JPEG 封面代理 | ⚠️ 见 3.3 |
-| `GET /api/sprite/:episodeId` | 雪碧图元数据 | ✅ 元数据可在端上算 |
-| `GET /api/sprite/:episodeId/:sheet` | 雪碧图图片 | ⚠️ 见 3.3 |
-| `GET /api/diagnostics`、`GET /api/health` | 运维用 | ❌ App 不需要 |
+| 路由                                      | 用途                       | 能否搬到设备端      |
+| ----------------------------------------- | -------------------------- | ------------------- |
+| `GET /api/feed`                           | 首页推荐流                 | ✅ 调 SDK 即可      |
+| `GET /api/search`                         | 搜索                       | ✅ 同上             |
+| `GET /api/suggest`                        | 搜索联想                   | ✅ 同上             |
+| `GET /api/ranking/catalog`                | 榜单分区                   | ✅ 同上             |
+| `GET /api/ranking`                        | 榜单内容                   | ✅ 同上             |
+| `GET /api/random`                         | 随机一部                   | ✅ 同上             |
+| `GET /api/series/:id`                     | 剧集详情                   | ✅ 同上             |
+| `GET /api/series/:id/episodes`            | 分集列表                   | ✅ 同上             |
+| `GET /api/episodes/:id/playback`          | 播放信息（含档位）         | ✅ 同上             |
+| `GET /api/media/:episodeId`               | 解密后的明文流，支持 Range | ⚠️ 见 3.2           |
+| `GET /api/cover/:token`                   | HEIC/JPEG 封面代理         | ⚠️ 见 3.3           |
+| `GET /api/sprite/:episodeId`              | 雪碧图元数据               | ✅ 元数据可在端上算 |
+| `GET /api/sprite/:episodeId/:sheet`       | 雪碧图图片                 | ⚠️ 见 3.3           |
+| `GET /api/diagnostics`、`GET /api/health` | 运维用                     | ❌ App 不需要       |
 
 ### 3.2 `/api/media/:episodeId` 是唯一真正必须搬的能力
 
@@ -188,19 +200,19 @@ import { planTracks, type TrackPlan } from '@mlzwl/hongguo-shared';
 
 `web/src/features/` 下的模块，逐个判断搬迁性质：
 
-| 模块 | 文件数 | 搬迁性质 |
-| --- | --- | --- |
-| `web/src/features/player/` | 23 | **重写**。`web/src/features/player/player.tsx` 用原生 `<video>` 元素 + `useRef`；手势、快捷键、控件逻辑可搬，播放与全屏需换平台实现 |
-| `web/src/features/download/` | 8 | **重写传输层**。`web/src/features/download/download-queue.ts`、`web/src/features/download/download-state.ts`、`web/src/features/download/download-selection.ts` 纯逻辑可复用；`web/src/features/download/download-media.ts` 用 `URL.createObjectURL` + `<a>`，需换平台下载器 |
-| `web/src/features/feed/` | 3 | 可复用（`web/src/features/feed/offline-catalog.ts`、`web/src/features/feed/feed-paging.ts` 纯逻辑） |
-| `follow/` | 3 | 可复用（纯逻辑 + `localStorage` 换平台存储） |
-| `ranking/` | 2 | 可复用 |
-| `search/` | 1 | 可复用 |
-| `diagnostics/` | 1 | 可复用（依赖全注入） |
-| `theme/` | 2 | 可复用 |
-| `history/` | 1 | 可复用 |
-| `navigation/` | 1 | 可复用 |
-| `series/` | 0 | 无独立文件 |
+| 模块                         | 文件数 | 搬迁性质                                                                                                                                                                                                                                                                     |
+| ---------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web/src/features/player/`   | 23     | **重写**。`web/src/features/player/player.tsx` 用原生 `<video>` 元素 + `useRef`；手势、快捷键、控件逻辑可搬，播放与全屏需换平台实现                                                                                                                                          |
+| `web/src/features/download/` | 8      | **重写传输层**。`web/src/features/download/download-queue.ts`、`web/src/features/download/download-state.ts`、`web/src/features/download/download-selection.ts` 纯逻辑可复用；`web/src/features/download/download-media.ts` 用 `URL.createObjectURL` + `<a>`，需换平台下载器 |
+| `web/src/features/feed/`     | 3      | 可复用（`web/src/features/feed/offline-catalog.ts`、`web/src/features/feed/feed-paging.ts` 纯逻辑）                                                                                                                                                                          |
+| `follow/`                    | 3      | 可复用（纯逻辑 + `localStorage` 换平台存储）                                                                                                                                                                                                                                 |
+| `ranking/`                   | 2      | 可复用                                                                                                                                                                                                                                                                       |
+| `search/`                    | 1      | 可复用                                                                                                                                                                                                                                                                       |
+| `diagnostics/`               | 1      | 可复用（依赖全注入）                                                                                                                                                                                                                                                         |
+| `theme/`                     | 2      | 可复用                                                                                                                                                                                                                                                                       |
+| `history/`                   | 1      | 可复用                                                                                                                                                                                                                                                                       |
+| `navigation/`                | 1      | 可复用                                                                                                                                                                                                                                                                       |
+| `series/`                    | 0      | 无独立文件                                                                                                                                                                                                                                                                   |
 
 `web/src/lib/` 下的 `web/src/lib/client-events.ts`、`web/src/lib/diagnostics-report.ts`、`web/src/lib/debounced-suggest.ts`、`web/src/lib/write-queue.ts`、`web/src/lib/random-entry.ts` 均为纯逻辑。
 
@@ -217,19 +229,21 @@ import { planTracks, type TrackPlan } from '@mlzwl/hongguo-shared';
 
 **它怎么解决四个问题：**
 
-| 问题 | guoapp 的做法 | 证据 |
-| --- | --- | --- |
-| 签名 | 自己实现 `X-Gorgon`（47 行，含 `bits.RotateLeft8`/`Reverse8` 混淆），另加 `X-SS-STUB`、`X-Khronos`、`X-SS-Req-Ticket` | `guoapp/native/core/provider_hongguo_sign.go` |
-| 设备档案 | **不做注册**。直接本地随机生成 `device_id` / `iid`，当作查询参数发出去 | `guoapp/native/core/provider_hongguo_sign.go` 的 `newHongguoDeviceID()`，`guoapp/native/core/provider_hongguo_app.go:140` |
-| DRM | 实现 `hongguoContentKey()` 还原 `spade_a`（不支持 v2），但**不做 CENC 解密** | `guoapp/native/core/provider_hongguo_playback.go:160-202` |
-| 播放 | 把密钥以 `decryption_key=` 塞进 mpv 的 `demuxer-lavf-o`，由 FFmpeg demuxer 解密 | `guoapp/lib/player_screen.dart:1040` |
+| 问题     | guoapp 的做法                                                                                                         | 证据                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 签名     | 自己实现 `X-Gorgon`（47 行，含 `bits.RotateLeft8`/`Reverse8` 混淆），另加 `X-SS-STUB`、`X-Khronos`、`X-SS-Req-Ticket` | `guoapp/native/core/provider_hongguo_sign.go`                                                                             |
+| 设备档案 | **不做注册**。直接本地随机生成 `device_id` / `iid`，当作查询参数发出去                                                | `guoapp/native/core/provider_hongguo_sign.go` 的 `newHongguoDeviceID()`，`guoapp/native/core/provider_hongguo_app.go:140` |
+| DRM      | 实现 `hongguoContentKey()` 还原 `spade_a`（不支持 v2），但**不做 CENC 解密**                                          | `guoapp/native/core/provider_hongguo_playback.go:160-202`                                                                 |
+| 播放     | 把密钥以 `decryption_key=` 塞进 mpv 的 `demuxer-lavf-o`，由 FFmpeg demuxer 解密                                       | `guoapp/lib/player_screen.dart:1040`                                                                                      |
 
 **可复用点：**
+
 - 「不注册、本地生成 device_id」这条路**已被真实 App 验证可用**。这比走 `device_register` 简单得多。
 - `spade_a` 还原的 Go 实现可作交叉验证（与 `shared/src/spade.ts` 对照）。
 - 用播放器自带解密能力（mpv/ExoPlayer 的 `decryption_key`）而不用自己解 CENC，是重要思路。
 
 **不适用点：**
+
 - 它不用 `openhongguo` SDK，自己重写了 122 个 Go 文件。我们没必要走这条路——SDK 的 WASM 已经能用。
 - `hongguoContentKey()` 明确拒绝 v2（`"红果媒体密钥版本暂不支持"`），比 `shared/src/spade.ts` 弱。
 - 播放依赖本地 `127.0.0.1` HTTP 服务器（`guoapp/native/core/app_stream.go`，`net.Listen("tcp4", "127.0.0.1:0")`）来改写 HLS 与注入 referer。这套在 Flutter 里必要，在 WebView 里不必要。
@@ -271,10 +285,12 @@ import { planTracks, type TrackPlan } from '@mlzwl/hongguo-shared';
 注意它**不解析 `tenc`**：直接按「每样本 8 字节 IV」处理，并在 `prune()`（749 行）里删掉 `senc`/`saio`/`saiz` 等加密元数据。这意味着它只能处理与红果样本同构的文件；换成标准布局的 CENC 文件会出错。
 
 **可复用点：**
+
 - **SSR 明文路径值得实测**。若成立，App 完全不需要 CENC 解密，播放器直接播明文 MP4。
 - 它的 `deriveKey()` 与 `shared/src/spade.ts` 是第三份独立实现，可交叉验证。
 
 **不适用点：**
+
 - 依赖 Node 的 `axios`、`Buffer`、Electron 主进程。搬到 Android 需替换网络层。
 - 明文路径依赖官网 SSR 结构，随时可能变。
 
@@ -302,12 +318,12 @@ import { planTracks, type TrackPlan } from '@mlzwl/hongguo-shared';
 
 ### 5.3 真正的风险在别处
 
-| 风险 | 说明 |
-| --- | --- |
-| 上游接口变更 | 非官方接口，随时可能改。这是最大的不确定性，与架构无关 |
-| 明文流落盘 | 若做离线下载，解密后的 MP4 会在设备上留明文。这是产品决策，不是技术风险 |
-| 分发合规 | 应用商店对「非官方客户端」有明确限制。侧载可绕开，但用户门槛高 |
-| `spade_a` 算法失效 | 上游若升级到 v3 置换，`shared/src/spade.ts` 需跟进 |
+| 风险               | 说明                                                                    |
+| ------------------ | ----------------------------------------------------------------------- |
+| 上游接口变更       | 非官方接口，随时可能改。这是最大的不确定性，与架构无关                  |
+| 明文流落盘         | 若做离线下载，解密后的 MP4 会在设备上留明文。这是产品决策，不是技术风险 |
+| 分发合规           | 应用商店对「非官方客户端」有明确限制。侧载可绕开，但用户门槛高          |
+| `spade_a` 算法失效 | 上游若升级到 v3 置换，`shared/src/spade.ts` 需跟进                      |
 
 **没有发现的安全阻塞项。** 设备档案与内容密钥都不构成「必须在服务端保管」的理由。
 
@@ -317,11 +333,11 @@ import { planTracks, type TrackPlan } from '@mlzwl/hongguo-shared';
 
 ### 6.1 三条候选路线
 
-| 路线 | 做法 | 复用度 | 播放器体验 | 工作量【推导】 |
-| --- | --- | --- | --- | --- |
-| A. WebView 壳 | Android WebView 加载 `web/dist` 静态资源，注入自定义 `Transport` | **最高**，现有 React 代码几乎全用 | 受限于 WebView（后台播放、画中画较弱） | 小 |
-| B. 原生 UI + WASM | Kotlin/Compose 重写 UI，用 WebView 或 WASM 运行时跑 SDK，ExoPlayer 播放 | 中，shared 纯逻辑可搬 | 最好 | 大 |
-| C. Flutter | 参照 `guoapp`，Dart UI + Go/FFI | 低，等于另起项目 | 好 | 最大 |
+| 路线              | 做法                                                                    | 复用度                            | 播放器体验                             | 工作量【推导】 |
+| ----------------- | ----------------------------------------------------------------------- | --------------------------------- | -------------------------------------- | -------------- |
+| A. WebView 壳     | Android WebView 加载 `web/dist` 静态资源，注入自定义 `Transport`        | **最高**，现有 React 代码几乎全用 | 受限于 WebView（后台播放、画中画较弱） | 小             |
+| B. 原生 UI + WASM | Kotlin/Compose 重写 UI，用 WebView 或 WASM 运行时跑 SDK，ExoPlayer 播放 | 中，shared 纯逻辑可搬             | 最好                                   | 大             |
+| C. Flutter        | 参照 `guoapp`，Dart UI + Go/FFI                                         | 低，等于另起项目                  | 好                                     | 最大           |
 
 ### 6.2 播放源阻塞后的路线取舍（T8 实测后新增）
 
@@ -330,17 +346,17 @@ T8 与播放接口实测（7.1.1、7.1.2）之后，「走明文路径」这个�
 把 SDK 的 `video_model/v1` 调用换成 `multi_video_model/v1`，且不发送
 `device_platform=android` + `aid=8662` 这个组合。**
 
-| 维度 | 路径一：端上跑完整 CENC 解密 | 路径二：保留一个极薄的服务端 |
-| --- | --- | --- |
-| 前提 | 必须能拿到 `spade_a` + 密文流 | 同左 |
-| 当前可行性 | 取流已打通（7.1.2），但 SDK 仍在调已下线接口，需适配层 | 同左 |
-| 工作量 | 大：`cenc.ts` 迁 WebCrypto + MP4 解析 + 整集下载后解密 | 小：server 已实现，App 只需把 `/api/media` 当普通视频源 |
-| 首播延迟 | 高：整集下载 + 解密都在设备上完成 | **同样高**：server 也必须先整集下载、解密、落盘，才写响应头 |
-| 后续 Range 请求 | 需设备侧自建缓存才能避免重下 | 命中 server 磁盘缓存，直接 206 |
-| 内存峰值 | 高：整集密文 + 明文同时在内存（1080p 单集约 2×14.7 MB） | 低：解密发生在 server，设备只需播放缓冲 |
-| 稳定性 | 依赖 App 内解密实现正确性 | 依赖自建 server 可用性 |
-| 与「不依赖后端」目标 | 符合 | **不符合**，但退化最小 |
-| 合规风险 | 与路径二相同（都是解密受保护内容） | 同左 |
+| 维度                 | 路径一：端上跑完整 CENC 解密                            | 路径二：保留一个极薄的服务端                                |
+| -------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
+| 前提                 | 必须能拿到 `spade_a` + 密文流                           | 同左                                                        |
+| 当前可行性           | 取流已打通（7.1.2），但 SDK 仍在调已下线接口，需适配层  | 同左                                                        |
+| 工作量               | 大：`cenc.ts` 迁 WebCrypto + MP4 解析 + 整集下载后解密  | 小：server 已实现，App 只需把 `/api/media` 当普通视频源     |
+| 首播延迟             | 高：整集下载 + 解密都在设备上完成                       | **同样高**：server 也必须先整集下载、解密、落盘，才写响应头 |
+| 后续 Range 请求      | 需设备侧自建缓存才能避免重下                            | 命中 server 磁盘缓存，直接 206                              |
+| 内存峰值             | 高：整集密文 + 明文同时在内存（1080p 单集约 2×14.7 MB） | 低：解密发生在 server，设备只需播放缓冲                     |
+| 稳定性               | 依赖 App 内解密实现正确性                               | 依赖自建 server 可用性                                      |
+| 与「不依赖后端」目标 | 符合                                                    | **不符合**，但退化最小                                      |
+| 合规风险             | 与路径二相同（都是解密受保护内容）                      | 同左                                                        |
 
 **首播延迟这一行需要澄清**：两条路径**都不能边下边播**。
 `server/src/media/media-cache.service.ts:143` 的约束注释写明「解析、下载、解密、落盘是一个原子步骤，
@@ -386,15 +402,15 @@ T8 与播放接口实测（7.1.1、7.1.2）之后，「走明文路径」这个�
 
 实现与验证证据见 [`../android/README.md`](../android/README.md)。模拟器实测结果：
 
-| 目标 | 结果 |
-| --- | --- |
-| 首页 feed 有真实数据 | 通过。8–12 条/页，真实剧名、集数、封面（`naturalWidth` 400） |
-| 搜索返回结果 | 通过。`大明` 返回 10 条；联想 10 条 |
-| 进剧集详情 | 通过。真实点击卡片 → `/series/<id>`，标题/简介/集数/分集列表全部渲染 |
-| 选集换集 | 通过。选集抽屉显示「共 78 集」「第 1–20 集」，点第 3 集 → URL 换集 → 新集播放 |
-| 点播放看到真实画面 | 通过。`readyState:4`、1920x1080、`currentTime` 正常推进、截图为真实视频帧 |
-| `./gradlew :app:assembleDebug` | 通过。APK 8,000,223 B |
-| 解密后 MP4 的 ffprobe | 通过。1080p：`hevc`/`hvc1` 1920x1080 + `aac`/`mp4a`，146.83 s，`ffmpeg -f null -` exit 0 |
+| 目标                           | 结果                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------------------------------- |
+| 首页 feed 有真实数据           | 通过。8–12 条/页，真实剧名、集数、封面（`naturalWidth` 400）                             |
+| 搜索返回结果                   | 通过。`大明` 返回 10 条；联想 10 条                                                      |
+| 进剧集详情                     | 通过。真实点击卡片 → `/series/<id>`，标题/简介/集数/分集列表全部渲染                     |
+| 选集换集                       | 通过。选集抽屉显示「共 78 集」「第 1–20 集」，点第 3 集 → URL 换集 → 新集播放            |
+| 点播放看到真实画面             | 通过。`readyState:4`、1920x1080、`currentTime` 正常推进、截图为真实视频帧                |
+| `./gradlew :app:assembleDebug` | 通过。APK 8,000,223 B                                                                    |
+| 解密后 MP4 的 ffprobe          | 通过。1080p：`hevc`/`hvc1` 1920x1080 + `aac`/`mp4a`，146.83 s，`ffmpeg -f null -` exit 0 |
 
 实施中发现的四个新事实（上面 6.3 的改造点里没有写到）：
 
@@ -415,14 +431,14 @@ T8 与播放接口实测（7.1.1、7.1.2）之后，「走明文路径」这个�
 
 实测环境：Android 16 模拟器（`sdk_gphone64_arm64`，API 36，arm64-v8a），WebView `133.0.6943.137`，JDK 25 + Gradle 9.9.1 + AGP 9.5.1，`apps/hongguo/android/`。
 
-| # | 项目 | 实测结果 | 证据 |
-| --- | --- | --- | --- |
-| 1 | Android WebView 内加载 6.5 MB WASM | **可行**。WASM 下载 540–2051 ms（三次实测），实例化+启动 361–602 ms，SDK 就绪累计 1045–2662 ms | `apps/hongguo/android/app/src/main/assets/probe.html`；logcat 标签 `HgConsole` |
-| 2 | WebView 的 `Transport` 直连上游是否触发 `Origin` 拦截 | **会拦，且与桌面浏览器一致**。`fetch` 自动带 `Origin: https://appassets.androidplatform.net`，上游无 `Access-Control-Allow-Origin`，被 CORS 拦截报 `Failed to fetch` | `apps/hongguo/android/app/src/main/assets/origin-test.html`；实测回显请求头含 `Origin`、`Sec-Fetch-Mode: cors`、`Sec-Fetch-Site: cross-site` |
-| 9 | 自定义 `Transport` 注入后能否拿到真实数据 | **可行**。`device_register` 返回 200（384 B），`discover` 返回 8–9 条，总耗时 7174–7408 ms，共 3 次请求，设备档案落盘 603–605 B | 同上 `probe.html`；logcat 标签 `HgTransport` / `HgConsole` |
-| 3 | 官网 SSR 明文 MP4 路径（T8） | **已失效**。`/player/{sid}/{vid}` 返回 200 但无 `contentUrl`，`protectedPlayback: true`。详见 **7.1.1** | `.tmp/hongguo-t8/play.html`、`t8-conclusion.md` |
-| 4 | HEVC（`hvc1`）在 WebView 内能否播放 | **可以**。1080x1920 实测出画面；但 `canPlayType` 须用完整 codec 串。详见 **7.1.3** | `assets/media-probe.html`；`.tmp/hongguo-t8/hevc-repro.md`、`hevc-probe.png` |
-| 5 | 上游播放接口能否取到内容密钥 | **阻塞**。匿名设备返回 HTTP 200 + 0 字节 body。详见 **7.1.2** | `.tmp/hongguo-t8/playback-blocked.md` |
+| #   | 项目                                                  | 实测结果                                                                                                                                                             | 证据                                                                                                                                         |
+| --- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Android WebView 内加载 6.5 MB WASM                    | **可行**。WASM 下载 540–2051 ms（三次实测），实例化+启动 361–602 ms，SDK 就绪累计 1045–2662 ms                                                                       | `apps/hongguo/android/app/src/main/assets/probe.html`；logcat 标签 `HgConsole`                                                               |
+| 2   | WebView 的 `Transport` 直连上游是否触发 `Origin` 拦截 | **会拦，且与桌面浏览器一致**。`fetch` 自动带 `Origin: https://appassets.androidplatform.net`，上游无 `Access-Control-Allow-Origin`，被 CORS 拦截报 `Failed to fetch` | `apps/hongguo/android/app/src/main/assets/origin-test.html`；实测回显请求头含 `Origin`、`Sec-Fetch-Mode: cors`、`Sec-Fetch-Site: cross-site` |
+| 9   | 自定义 `Transport` 注入后能否拿到真实数据             | **可行**。`device_register` 返回 200（384 B），`discover` 返回 8–9 条，总耗时 7174–7408 ms，共 3 次请求，设备档案落盘 603–605 B                                      | 同上 `probe.html`；logcat 标签 `HgTransport` / `HgConsole`                                                                                   |
+| 3   | 官网 SSR 明文 MP4 路径（T8）                          | **已失效**。`/player/{sid}/{vid}` 返回 200 但无 `contentUrl`，`protectedPlayback: true`。详见 **7.1.1**                                                              | `.tmp/hongguo-t8/play.html`、`t8-conclusion.md`                                                                                              |
+| 4   | HEVC（`hvc1`）在 WebView 内能否播放                   | **可以**。1080x1920 实测出画面；但 `canPlayType` 须用完整 codec 串。详见 **7.1.3**                                                                                   | `assets/media-probe.html`；`.tmp/hongguo-t8/hevc-repro.md`、`hevc-probe.png`                                                                 |
+| 5   | 上游播放接口能否取到内容密钥                          | **阻塞**。匿名设备返回 HTTP 200 + 0 字节 body。详见 **7.1.2**                                                                                                        | `.tmp/hongguo-t8/playback-blocked.md`                                                                                                        |
 
 **结论 1 推翻了原先的乐观假设**：第 2 项的实测结果说明，WebView 内的 `fetch` **不是**「原生就自由」。WebView 是 Chromium 内核，同源策略与 CORS 检查照常生效。因此「Kotlin 侧发请求 + 消息通道桥接」不是可选优化，而是**路线 A 的必要条件**。
 
@@ -430,22 +446,22 @@ T8 与播放接口实测（7.1.1、7.1.2）之后，「走明文路径」这个�
 
 **三次实测明细**（同一 APK，不同缓存状态）：
 
-| 次数 | 状态 | WASM 下载 | 实例化+启动 | `discover` | 条数 | 档案大小 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | 热（已运行过） | 540 ms | 602 ms | 7408 ms | 9 | 605 B |
-| 2 | 全新安装 | 2051 ms | 502 ms | 7174 ms | 8 | 603 B |
-| 3 | `pm clear` 后 | 684 ms | 361 ms | 7339 ms | 9 | 605 B |
+| 次数 | 状态           | WASM 下载 | 实例化+启动 | `discover` | 条数 | 档案大小 |
+| ---- | -------------- | --------- | ----------- | ---------- | ---- | -------- |
+| 1    | 热（已运行过） | 540 ms    | 602 ms      | 7408 ms    | 9    | 605 B    |
+| 2    | 全新安装       | 2051 ms   | 502 ms      | 7174 ms    | 8    | 603 B    |
+| 3    | `pm clear` 后  | 684 ms    | 361 ms      | 7339 ms    | 9    | 605 B    |
 
 下载耗时的 3.8 倍差异来自系统页缓存，不是代码差异。`discover` 条数在 8–9 之间波动，因推荐流本身有随机性。
 
 ### 7.1.1 T8：官网 SSR 明文 MP4 路径已失效
 
-| 检查项 | 实测结果 |
-| --- | --- |
-| `/player/{sid}/{vid}` 是否可达 | 可达，HTTP 200，132,374 B |
-| ld+json 的 `VideoObject.contentUrl` | **不存在**。该 `VideoObject` 的实际字段（共 13 个）：`@context`、`@type`、`about`、`description`、`genre`、`image`、`inLanguage`、`isFamilyFriendly`、`name`、`publisher`、`thumbnailUrl`、`uploadDate`、`url` |
-| `_ROUTER_DATA` 的播放数据 | `protectedPlayback: true`、`videoList: {}`（空对象，len=0）。`player_(series_id)/(vid)/page` 的全部键：protectedPlayback / req / isSuccess / series_id / vid / seriesSocialInfo / episodeSocialInfo / seriesDetail / videoList / recommendationsFromSearch |
-| 页面内 `.mp4` 直链 | 0 个 |
+| 检查项                              | 实测结果                                                                                                                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/player/{sid}/{vid}` 是否可达      | 可达，HTTP 200，132,374 B                                                                                                                                                                                                                                  |
+| ld+json 的 `VideoObject.contentUrl` | **不存在**。该 `VideoObject` 的实际字段（共 13 个）：`@context`、`@type`、`about`、`description`、`genre`、`image`、`inLanguage`、`isFamilyFriendly`、`name`、`publisher`、`thumbnailUrl`、`uploadDate`、`url`                                             |
+| `_ROUTER_DATA` 的播放数据           | `protectedPlayback: true`、`videoList: {}`（空对象，len=0）。`player_(series_id)/(vid)/page` 的全部键：protectedPlayback / req / isSuccess / series_id / vid / seriesSocialInfo / episodeSocialInfo / seriesDetail / videoList / recommendationsFromSearch |
+| 页面内 `.mp4` 直链                  | 0 个                                                                                                                                                                                                                                                       |
 
 结论：`hongguo-drama` 依赖的 `VideoObject.contentUrl` 明文直链**已不存在**，站点改为 `protectedPlayback`。
 因此「走明文路径省掉 CENC 解密」在当前站点上**不成立**。
@@ -453,12 +469,12 @@ T8 与播放接口实测（7.1.1、7.1.2）之后，「走明文路径」这个�
 **前置条件检查（对应 T8 第 3 点）**：四种请求头组合全部返回 200，且全部是 `protectedPlayback: true`，
 说明缺 `contentUrl` 不是请求头导致的，而是站点本身不再下发。
 
-| 组合 | UA | Referer | HTTP | 字节 | `protectedPlayback` |
-| --- | --- | --- | --- | --- | --- |
-| A | curl 默认 | 无 | 200 | 128,769 | `true` |
-| B | Chrome 122 / Windows | 无 | 200 | 132,816 | `true` |
-| C | curl 默认 | 有 | 200 | 128,834 | `true` |
-| D | Chrome 122 / Windows | 有 | 200 | 132,845 | `true` |
+| 组合 | UA                   | Referer | HTTP | 字节    | `protectedPlayback` |
+| ---- | -------------------- | ------- | ---- | ------- | ------------------- |
+| A    | curl 默认            | 无      | 200  | 128,769 | `true`              |
+| B    | Chrome 122 / Windows | 无      | 200  | 132,816 | `true`              |
+| C    | curl 默认            | 有      | 200  | 128,834 | `true`              |
+| D    | Chrome 122 / Windows | 有      | 200  | 132,845 | `true`              |
 
 四份响应内容互不相同，但**都不含 `contentUrl`**。
 带 Chrome UA 的两份比 curl 默认 UA 大约 4 KB，差异来自站点按 UA 下发的资源清单，与播放地址无关。
@@ -518,11 +534,11 @@ grep -c contentUrl a.html b.html c.html d.html   # 全为 0
 对任何请求体（`{}`、`garbage`、空串、正确的 `video_id` body）都返回 0 字节。
 对比同域下仍在服务的接口：
 
-| 接口 | 空 body 的响应 | 判定 |
-| --- | --- | --- |
-| `video_model/v1` | HTTP 200，**0 字节** | 已下线 |
+| 接口                   | 空 body 的响应                                 | 判定   |
+| ---------------------- | ---------------------------------------------- | ------ |
+| `video_model/v1`       | HTTP 200，**0 字节**                           | 已下线 |
 | `multi_video_model/v1` | HTTP 200，125 字节，`Code: 110001`「未知异常」 | 活接口 |
-| `album_detail/v1` | HTTP 200，192 字节，`code: 0` | 活接口 |
+| `album_detail/v1`      | HTTP 200，192 字节，`code: 0`                  | 活接口 |
 
 活接口会对错误输入返回结构化错误码；下线接口返回空，**没有任何错误信息**。
 
@@ -533,32 +549,32 @@ Body：`{"biz_param":{"need_all_video_definition":true,"video_platform":1024},"m
 
 2×2 矩阵（其余参数固定为 `device_id`）：
 
-| `device_platform` | `aid` | 响应 |
-| --- | --- | --- |
-| 无 | 无 | 14,352 字节 |
-| 无 | `8662` | 14,366 字节 |
-| `android` | 无 | 15,543 字节 |
-| **`android`** | **`8662`** | **0 字节** |
+| `device_platform` | `aid`      | 响应        |
+| ----------------- | ---------- | ----------- |
+| 无                | 无         | 14,352 字节 |
+| 无                | `8662`     | 14,366 字节 |
+| `android`         | 无         | 15,543 字节 |
+| **`android`**     | **`8662`** | **0 字节**  |
 
 保持 `device_platform=android` 不变，改 `aid`：
 
-| `aid` | 响应 |
-| --- | --- |
-| `8662` | **0 字节** |
+| `aid`  | 响应        |
+| ------ | ----------- |
+| `8662` | **0 字节**  |
 | `1967` | 15,369 字节 |
-| `13` | 14,194 字节 |
-| `999` | 14,175 字节 |
-| `1` | 14,137 字节 |
+| `13`   | 14,194 字节 |
+| `999`  | 14,175 字节 |
+| `1`    | 14,137 字节 |
 
 保持 `aid=8662` 不变，改 `device_platform`：
 
-| `device_platform` | 响应 |
-| --- | --- |
-| `android` | **0 字节** |
-| `ios` | 15,378 字节 |
-| `web` | 14,365 字节 |
-| `pc` | 14,365 字节 |
-| 空串 | 14,367 字节 |
+| `device_platform` | 响应        |
+| ----------------- | ----------- |
+| `android`         | **0 字节**  |
+| `ios`             | 15,378 字节 |
+| `web`             | 14,365 字节 |
+| `pc`              | 14,365 字节 |
+| 空串              | 14,367 字节 |
 
 **这是「官方 App 身份指纹」级别的判定，不是匿名配额。** 只要请求看起来完全像官方
 Android App（`device_platform=android` + `aid=8662`），上游就返回空；伪装成 iOS / Web / PC，
@@ -592,27 +608,27 @@ Android App（`device_platform=android` + `aid=8662`），上游就返回空；�
 
 #### 已排除的假设（每项都有受控实验）
 
-| 假设 | 排除依据 |
-| --- | --- |
-| 设备档案损坏 / 配额耗尽 | 用 11-12 注册、14:52 仍在用的同一档案（`device_id=2662395830102864`）重放，仍 0 字节 |
-| 匿名身份被封 | 同一档案的目录接口正常：`device_register` 200/384 B、`tab/v` 1.19 MB、`change/v` 4.17 MB |
-| 签名算法过期 | `x-medusa` 是唯一必需的签名头，且能正常签出可用签名；其余签名头剔除不影响结果 |
-| 请求体参数不对 | 加 `content_type: 1`、换 guoapp 全套参数、`video_platform` 试 10 个值，均 0 字节（在 `video_model/v1` 上） |
-| Host 不对 | 在 `multi_video_model/v1` 上重测：`sinfonlinea` 14,409 B / `sinfonlineb` 14,385 B / `lq` 14,363 B / `hl` 14,381 B，四个 host 全部非空 |
-| UA 被识别 | 在 `multi_video_model/v1` 上重测：SDK 原值 14,380 B / `okhttp/4.12.0` 14,381 B / 空 UA 14,410 B，全部非空 |
-| IP 被封 | 同一 IP 上，改掉 `device_platform` 或 `aid` 任一参数立刻拿到 14–15 KB |
-| 我们的实现有 bug | guoapp 的 Go、hongguo-drama 的 JS、openhongguo 的 WASM，三个独立实现都失败——但它们都调已下线的 `video_model/v1`，失败原因一致 |
+| 假设                    | 排除依据                                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 设备档案损坏 / 配额耗尽 | 用 11-12 注册、14:52 仍在用的同一档案（`device_id=2662395830102864`）重放，仍 0 字节                                                  |
+| 匿名身份被封            | 同一档案的目录接口正常：`device_register` 200/384 B、`tab/v` 1.19 MB、`change/v` 4.17 MB                                              |
+| 签名算法过期            | `x-medusa` 是唯一必需的签名头，且能正常签出可用签名；其余签名头剔除不影响结果                                                         |
+| 请求体参数不对          | 加 `content_type: 1`、换 guoapp 全套参数、`video_platform` 试 10 个值，均 0 字节（在 `video_model/v1` 上）                            |
+| Host 不对               | 在 `multi_video_model/v1` 上重测：`sinfonlinea` 14,409 B / `sinfonlineb` 14,385 B / `lq` 14,363 B / `hl` 14,381 B，四个 host 全部非空 |
+| UA 被识别               | 在 `multi_video_model/v1` 上重测：SDK 原值 14,380 B / `okhttp/4.12.0` 14,381 B / 空 UA 14,410 B，全部非空                             |
+| IP 被封                 | 同一 IP 上，改掉 `device_platform` 或 `aid` 任一参数立刻拿到 14–15 KB                                                                 |
+| 我们的实现有 bug        | guoapp 的 Go、hongguo-drama 的 JS、openhongguo 的 WASM，三个独立实现都失败——但它们都调已下线的 `video_model/v1`，失败原因一致         |
 
 #### 完整链路已验证（4/4 集）
 
 取流 → 下载 → 推导密钥 → CENC 解密 → 解码出画面，全链路成功：
 
-| 集 ID | 响应大小 | 档位 | 带 `spade_a` |
-| --- | --- | --- | --- |
-| 7671977926971116568 | 19,338 B | 360p/480p/540p/720p/1080p | 5/5 |
-| 7700877568869665816 | 26,049 B | 同上 | 5/5 |
-| 7678678025646394430 | 20,458 B | 同上 | 5/5 |
-| 7671977933363235864 | 19,340 B | 同上 | 5/5 |
+| 集 ID               | 响应大小 | 档位                      | 带 `spade_a` |
+| ------------------- | -------- | ------------------------- | ------------ |
+| 7671977926971116568 | 19,338 B | 360p/480p/540p/720p/1080p | 5/5          |
+| 7700877568869665816 | 26,049 B | 同上                      | 5/5          |
+| 7678678025646394430 | 20,458 B | 同上                      | 5/5          |
+| 7671977933363235864 | 19,340 B | 同上                      | 5/5          |
 
 单集实测（7671977926971116568，1080p）：
 
@@ -638,10 +654,10 @@ Android App（`device_platform=android` + `aid=8662`），上游就返回空；�
 （`apps/hongguo/server/data/hongguo.db` 的 `devices` 表，`device_id=2662395830102864`，
 `created_at` 的 epoch ms 是 `1794464772389`），在现在这个时间点分别打两个接口：
 
-| 接口 | 同一设备档案的响应 |
-| --- | --- |
-| `video_model/v1`（server 一直在用） | HTTP 200，**0 字节** |
-| `multi_video_model/v1`（新接口） | HTTP 200，**20,675 字节** |
+| 接口                                | 同一设备档案的响应        |
+| ----------------------------------- | ------------------------- |
+| `video_model/v1`（server 一直在用） | HTTP 200，**0 字节**      |
+| `multi_video_model/v1`（新接口）    | HTTP 200，**20,675 字节** |
 
 **设备档案没变、IP 没变、代码没变，只有接口变了。** 这就是时间边界的完整解释：
 
@@ -686,10 +702,10 @@ Android App（`device_platform=android` + `aid=8662`），上游就返回空；�
 这一步我一开始做错了：把 `device_platform` 和 `aid` 一起删。两个都删**也能拿到数据**，
 但上游会降级成另一套响应形态。同一个 `video_id`、同一份请求体，两种改法的实测对比：
 
-| 改法 | 响应大小 | `video_list` | 档位 | `spade_a` 位置 | `main_url` |
-| --- | --- | --- | --- | --- | --- |
-| 只删 `aid`（保留 `device_platform=android`） | 19,209 B | 数组 | **5 档（含 1080p）** | `encrypt_info.spade_a` | 明文 |
-| 两个都删 | 14,350 B | 对象 `{video_1:…}` | 4 档（缺 1080p） | 顶层 `spade_a` | base64 编码 |
+| 改法                                         | 响应大小 | `video_list`       | 档位                 | `spade_a` 位置         | `main_url`  |
+| -------------------------------------------- | -------- | ------------------ | -------------------- | ---------------------- | ----------- |
+| 只删 `aid`（保留 `device_platform=android`） | 19,209 B | 数组               | **5 档（含 1080p）** | `encrypt_info.spade_a` | 明文        |
+| 两个都删                                     | 14,350 B | 对象 `{video_1:…}` | 4 档（缺 1080p）     | 顶层 `spade_a`         | base64 编码 |
 
 保留 `device_platform=android` 时上游返回的是**旧接口原样结构**，SDK 和
 `VideoModelCapture` 都不用改。删掉它则会掉进降级形态，需要额外处理数组展平、
@@ -703,11 +719,11 @@ URL base64 解码、`spade_a` 换位置三件事——我最初就是这么写�
 `PORT=9411 DATA_DIR=/tmp/hg-verify/data node dist/main.js`，与用户默认 9133（未打补丁的旧
 `dist`）在同一时刻对照：
 
-| 接口 | 9133（旧代码） | 9411（打了适配层） |
-| --- | --- | --- |
-| `GET /api/episodes/7671977926971116568/playback` | **500** | **200** |
-| `availableDefinitions` | — | `360p/480p/540p/720p/1080p`（5 档） |
-| `GET /api/media/7671977926971116568?definition=1080p` | — | **200，7,923,313 B** |
+| 接口                                                  | 9133（旧代码） | 9411（打了适配层）                  |
+| ----------------------------------------------------- | -------------- | ----------------------------------- |
+| `GET /api/episodes/7671977926971116568/playback`      | **500**        | **200**                             |
+| `availableDefinitions`                                | —              | `360p/480p/540p/720p/1080p`（5 档） |
+| `GET /api/media/7671977926971116568?definition=1080p` | —              | **200，7,923,313 B**                |
 
 下载后的文件：`ffprobe` 报 `hevc` / `hvc1` / 1080x1920 / `aac` / `mp4a` / 118.56s；
 `ffmpeg -i … -f null -` 退出码 0；第 60 秒取帧为真实剧集画面（古装人物 + 中文字幕）。
@@ -726,7 +742,6 @@ URL base64 解码、`spade_a` 换位置三件事——我最初就是这么写�
 
 1. **给上游 `openhongguo` 提 issue / PR**（治本）。把本节的三处改写作为修复建议。
 2. **本仓库 server 侧适配层**（已落地，见 `playback-transport.ts`）。
-
 
 ### 7.1.3 HEVC 播放：WebView 可以
 
@@ -751,12 +766,12 @@ codec_name=aac   codec_tag_string=mp4a                  （音频轨）
 
 **先排除「样本本身有问题」**（这是目标要求的判定前提）：
 
-| 检查 | 命令 | 结果 |
-| --- | --- | --- |
-| 完整解码 | `ffmpeg -v error -i hevc-sample.mp4 -f null -` | 无错误输出，退出码 0 |
-| 帧数与时长 | `ffprobe -count_frames ... -show_entries stream=nb_read_frames,r_frame_rate,duration` | 30 fps × 6 s = **180 帧**，无丢帧 |
-| box 结构 | 见下方 | `hvc1` 直接挂在 `stsd` 下，**无 `sinf`/`encv` 包裹** |
-| 加密 box | 遍历全部 box | `encv`/`senc`/`tenc`/`saiz`/`saio`/`pssh` **全部不存在** |
+| 检查       | 命令                                                                                  | 结果                                                     |
+| ---------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| 完整解码   | `ffmpeg -v error -i hevc-sample.mp4 -f null -`                                        | 无错误输出，退出码 0                                     |
+| 帧数与时长 | `ffprobe -count_frames ... -show_entries stream=nb_read_frames,r_frame_rate,duration` | 30 fps × 6 s = **180 帧**，无丢帧                        |
+| box 结构   | 见下方                                                                                | `hvc1` 直接挂在 `stsd` 下，**无 `sinf`/`encv` 包裹**     |
+| 加密 box   | 遍历全部 box                                                                          | `encv`/`senc`/`tenc`/`saiz`/`saio`/`pssh` **全部不存在** |
 
 box 结构（节选）：
 
@@ -774,13 +789,13 @@ mdat (1187268 B)
 
 `canPlayType` 的返回值如下（两次独立运行结果完全一致）：
 
-| 查询串 | 返回值 |
-| --- | --- |
-| `video/mp4; codecs="hvc1"` | `""`（空，**误判为不支持**） |
-| `video/mp4; codecs="hev1"` | `""`（空） |
-| `video/mp4; codecs="hvc1.1.6.L120.90"` | `"probably"` |
-| `video/mp4; codecs="avc1.42E01E"` | `"probably"` |
-| `video/mp4` | `"maybe"` |
+| 查询串                                 | 返回值                       |
+| -------------------------------------- | ---------------------------- |
+| `video/mp4; codecs="hvc1"`             | `""`（空，**误判为不支持**） |
+| `video/mp4; codecs="hev1"`             | `""`（空）                   |
+| `video/mp4; codecs="hvc1.1.6.L120.90"` | `"probably"`                 |
+| `video/mp4; codecs="avc1.42E01E"`      | `"probably"`                 |
+| `video/mp4`                            | `"maybe"`                    |
 
 实际播放日志（第二次独立运行，时间戳为页面内相对时间）：
 
@@ -857,14 +872,14 @@ adb exec-out screencap -p > /tmp/hevc-probe.png
 已从本表移除的两项：第 3 项（官网 SSR 明文路径）已在 7.1.1 实测为**失效**；
 第 6 项（后台播放/锁屏/画中画）经用户确认**不在需求范围内**，不再验证。
 
-| # | 项目 | 为什么必须实测 | 建议验证方式 |
-| --- | --- | --- | --- |
-| 4 | Android 端 CENC 解密性能 | 桌面 Chrome 实测 1080p 14,764,649 B 中位 62 ms（区间 58–306 ms，冷启动 261–306 ms），见 `docs/reverse-engineering.md` 第 4 节表。移动端 CPU 更慢，可能 200–500 ms【推导】 | 用 WebCrypto 版 `server/src/media/cenc.ts` 在真机跑同一份样本 |
-| 5 | HEIC 封面在 WebView 内能否解码 | 桌面 Chrome 支持，Android WebView 未测 | 加载一张上游 HEIC 封面 |
-| 7 | 上游是否校验 `Origin` 之外的其他指纹（如 UA、TLS 指纹） | 部分已证：本次实测用 OkHttp 直连，上游返回 200，说明不校验 `Origin` 与浏览器特有头。但 OkHttp 的 UA 是自行设置的，TLS 栈为 OkHttp 默认，未与 Go 默认栈对比 | 用不同 UA 与 TLS 栈对比响应 |
-| 8 | 分发方式与合规边界 | 非技术问题，但决定产品是否成立 | 产品决策，不在本调研范围 |
-| 10 | 真机上的 WASM 加载与 `discover` 耗时 | 模拟器为 arm64 虚拟化，性能不等同真机；本次 `discover` 7174–7408 ms 含 3 次真实上游请求，其中 `cell/change` 响应体 2.7 MB，网络占主要成本 | 同 `probe.html` 在真机复跑 |
-| 11 | WebView 内 `web/dist` 正式页面的渲染与 `/api/*` 全 404 时的降级表现 | 本次只验证了探针页，未验证正式页面 | 用 `--es target` 不传参启动，观察错误态 |
+| #   | 项目                                                                | 为什么必须实测                                                                                                                                                            | 建议验证方式                                                  |
+| --- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 4   | Android 端 CENC 解密性能                                            | 桌面 Chrome 实测 1080p 14,764,649 B 中位 62 ms（区间 58–306 ms，冷启动 261–306 ms），见 `docs/reverse-engineering.md` 第 4 节表。移动端 CPU 更慢，可能 200–500 ms【推导】 | 用 WebCrypto 版 `server/src/media/cenc.ts` 在真机跑同一份样本 |
+| 5   | HEIC 封面在 WebView 内能否解码                                      | 桌面 Chrome 支持，Android WebView 未测                                                                                                                                    | 加载一张上游 HEIC 封面                                        |
+| 7   | 上游是否校验 `Origin` 之外的其他指纹（如 UA、TLS 指纹）             | 部分已证：本次实测用 OkHttp 直连，上游返回 200，说明不校验 `Origin` 与浏览器特有头。但 OkHttp 的 UA 是自行设置的，TLS 栈为 OkHttp 默认，未与 Go 默认栈对比                | 用不同 UA 与 TLS 栈对比响应                                   |
+| 8   | 分发方式与合规边界                                                  | 非技术问题，但决定产品是否成立                                                                                                                                            | 产品决策，不在本调研范围                                      |
+| 10  | 真机上的 WASM 加载与 `discover` 耗时                                | 模拟器为 arm64 虚拟化，性能不等同真机；本次 `discover` 7174–7408 ms 含 3 次真实上游请求，其中 `cell/change` 响应体 2.7 MB，网络占主要成本                                 | 同 `probe.html` 在真机复跑                                    |
+| 11  | WebView 内 `web/dist` 正式页面的渲染与 `/api/*` 全 404 时的降级表现 | 本次只验证了探针页，未验证正式页面                                                                                                                                        | 用 `--es target` 不传参启动，观察错误态                       |
 
 ---
 
@@ -916,35 +931,49 @@ const VID = '7671977926971116568';
 let tmpl = null;
 const transport = async (req) => {
   if (req.url.includes('video_model') && !tmpl) tmpl = { url: req.url, headers: req.headers };
-  const res = await fetch(req.url, { method: req.method, headers: req.headers,
-    body: req.body.length ? req.body : undefined });
+  const res = await fetch(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: req.body.length ? req.body : undefined,
+  });
   const buf = new Uint8Array(await res.arrayBuffer());
   const headers = Object.fromEntries(res.headers);
-  delete headers['content-encoding']; delete headers['content-length'];
+  delete headers['content-encoding'];
+  delete headers['content-length'];
   const cookies = {};
-  for (const c of (res.headers.getSetCookie?.() ?? [])) {
-    const [p] = c.split(';'); const i = p.indexOf('=');
+  for (const c of res.headers.getSetCookie?.() ?? []) {
+    const [p] = c.split(';');
+    const i = p.indexOf('=');
     if (i > 0) cookies[p.slice(0, i).trim()] = p.slice(i + 1).trim();
   }
   return { status: res.status, headers, cookies, body: buf };
 };
 const c = await createClient({ transport, profile: '/tmp/repro.json' });
-try { await c.discover(); } catch {}
-try { await c.resolvePlayback(VID); } catch {}
+try {
+  await c.discover();
+} catch {}
+try {
+  await c.resolvePlayback(VID);
+} catch {}
 
 const devid = new URL(tmpl.url).searchParams.get('device_id');
 const API = 'https://api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/v1/';
 const BODY = JSON.stringify({
   biz_param: { need_all_video_definition: true, video_platform: 1024 },
-  mixed_video_id_map: { '1004': [VID] },
+  mixed_video_id_map: { 1004: [VID] },
 });
-for (const [dp, aid] of [[null, null], [null, '8662'], ['android', null],
-                         ['android', '8662'], ['ios', '8662'], ['android', '1967']]) {
+for (const [dp, aid] of [
+  [null, null],
+  [null, '8662'],
+  ['android', null],
+  ['android', '8662'],
+  ['ios', '8662'],
+  ['android', '1967'],
+]) {
   const p = [['device_id', devid]];
   if (dp) p.push(['device_platform', dp]);
   if (aid) p.push(['aid', aid]);
-  const res = await fetch(`${API}?${new URLSearchParams(p)}`,
-    { method: 'POST', headers: tmpl.headers, body: BODY });
+  const res = await fetch(`${API}?${new URLSearchParams(p)}`, { method: 'POST', headers: tmpl.headers, body: BODY });
   console.log(`${String((await res.text()).length).padStart(6)}B  dp=${dp ?? '(无)'} aid=${aid ?? '(无)'}`);
 }
 ```
@@ -1023,43 +1052,43 @@ curl -s -o /dev/null -w "video_model: %{http_code} %{size_download}B\n" -m 20 \
 
 ### 10.1 已完成（2026-11-13）
 
-| # | 任务 | 状态 | 证据 |
-| --- | --- | --- | --- |
-| T1 | 装 Android SDK（cmdline-tools 21.0 + platform-tools 37.0.1 + platforms/android-36 + build-tools 36.0.0 + emulator 37.2.13 + system-images android-36 google_apis arm64-v8a） | 完成 | `sdkmanager --list_installed`；共 6.0 GB |
-| T2 | 建 `apps/hongguo/android/` Kotlin 子包（Gradle 9.9.1 + AGP 9.5.1 + JDK 25 + compileSdk 36 + jvmTarget 17） | 完成 | `./gradlew --version`：Gradle 9.9.1、内置 Kotlin 2.4.21、Launcher JVM 25 |
-| T3 | `pnpm-workspace.yaml` 排除 `!apps/hongguo/android` | 完成 | `pnpm list -r --filter './apps/hongguo/*'` 仍列出 shared/server/web 三个包 |
-| T4 | WebViewAssetLoader 托管 `web/dist` 到 `https://appassets.androidplatform.net/`，不改 vite base | 完成 | 正式页面渲染出标题与样式；logcat `HgShell: page finished` |
-| T5 | Kotlin `HttpTransport` + WebMessageListener 桥接，JS 侧注入 `newClient({ transport, profile })` | 完成 | `discover` 返回 8–9 条；`device_register` 200 |
-| T6 | §7 第 1 项：WebView 加载 6.5 MB WASM | 完成（**可行**） | 下载 540–2051 ms，实例化+启动 361–602 ms，SDK 就绪 1045–2662 ms |
-| T7 | §7 第 2 项：WebView `fetch` 是否带 `Origin` | 完成（**会拦**） | `origin-test.html` 回显 `Origin: https://appassets.androidplatform.net`，上游无 `ACAO`，报 `Failed to fetch` |
-| T8 | §7 第 3 项：官网 SSR 明文 MP4 路径 | 完成（**已失效**） | `/player/{sid}/{vid}` 返回 200，但 ld+json 的 `VideoObject` 无 `contentUrl`；`_ROUTER_DATA` 为 `protectedPlayback: true`、`videoList: {}` |
-| T16 | HEVC（`hvc1`）在 WebView 内能否播放 | 完成（**可以**） | 两次独立运行：1080x1920 `loadedmetadata` → `playing` → 进度 0.38–0.50s；`canPlayType('...codecs="hvc1"')` 返回空，须用完整 codec 串；本机仅软解 |
-| T17 | 定位播放源失效根因 | 完成（**接口下线 + 身份指纹组合**） | `video_model/v1` 对任何 body 返回 0 字节（已下线）；`multi_video_model/v1` 仅在 `device_platform=android` 且 `aid=8662` 时返回 0 字节，改任一参数即返回 14–26 KB、`code: 0`。见 7.1.2 |
-| T18 | 验证「取流→下载→推导密钥→CENC 解密→出画面」全链路 | 完成（**4/4 集成功**） | 1080p 单集 7,923,313 B → `deriveContentKey` → `decryptCenc` → `hevc`/`hvc1`/1080x1920/118.56s，第 60 秒帧为真实画面 |
-| T19 | 验证 SDK 适配器（Transport 层改写请求/响应） | 完成（**可行**） | `resolvePlayback()` 原生调用返回 4 档 + `contentKey=d41d4020db578b9d7b2d030cfede8373`，与手工 `deriveContentKey` 结果一致 |
+| #   | 任务                                                                                                                                                                         | 状态                                | 证据                                                                                                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | 装 Android SDK（cmdline-tools 21.0 + platform-tools 37.0.1 + platforms/android-36 + build-tools 36.0.0 + emulator 37.2.13 + system-images android-36 google_apis arm64-v8a） | 完成                                | `sdkmanager --list_installed`；共 6.0 GB                                                                                                                                              |
+| T2  | 建 `apps/hongguo/android/` Kotlin 子包（Gradle 9.9.1 + AGP 9.5.1 + JDK 25 + compileSdk 36 + jvmTarget 17）                                                                   | 完成                                | `./gradlew --version`：Gradle 9.9.1、内置 Kotlin 2.4.21、Launcher JVM 25                                                                                                              |
+| T3  | `pnpm-workspace.yaml` 排除 `!apps/hongguo/android`                                                                                                                           | 完成                                | `pnpm list -r --filter './apps/hongguo/*'` 仍列出 shared/server/web 三个包                                                                                                            |
+| T4  | WebViewAssetLoader 托管 `web/dist` 到 `https://appassets.androidplatform.net/`，不改 vite base                                                                               | 完成                                | 正式页面渲染出标题与样式；logcat `HgShell: page finished`                                                                                                                             |
+| T5  | Kotlin `HttpTransport` + WebMessageListener 桥接，JS 侧注入 `newClient({ transport, profile })`                                                                              | 完成                                | `discover` 返回 8–9 条；`device_register` 200                                                                                                                                         |
+| T6  | §7 第 1 项：WebView 加载 6.5 MB WASM                                                                                                                                         | 完成（**可行**）                    | 下载 540–2051 ms，实例化+启动 361–602 ms，SDK 就绪 1045–2662 ms                                                                                                                       |
+| T7  | §7 第 2 项：WebView `fetch` 是否带 `Origin`                                                                                                                                  | 完成（**会拦**）                    | `origin-test.html` 回显 `Origin: https://appassets.androidplatform.net`，上游无 `ACAO`，报 `Failed to fetch`                                                                          |
+| T8  | §7 第 3 项：官网 SSR 明文 MP4 路径                                                                                                                                           | 完成（**已失效**）                  | `/player/{sid}/{vid}` 返回 200，但 ld+json 的 `VideoObject` 无 `contentUrl`；`_ROUTER_DATA` 为 `protectedPlayback: true`、`videoList: {}`                                             |
+| T16 | HEVC（`hvc1`）在 WebView 内能否播放                                                                                                                                          | 完成（**可以**）                    | 两次独立运行：1080x1920 `loadedmetadata` → `playing` → 进度 0.38–0.50s；`canPlayType('...codecs="hvc1"')` 返回空，须用完整 codec 串；本机仅软解                                       |
+| T17 | 定位播放源失效根因                                                                                                                                                           | 完成（**接口下线 + 身份指纹组合**） | `video_model/v1` 对任何 body 返回 0 字节（已下线）；`multi_video_model/v1` 仅在 `device_platform=android` 且 `aid=8662` 时返回 0 字节，改任一参数即返回 14–26 KB、`code: 0`。见 7.1.2 |
+| T18 | 验证「取流→下载→推导密钥→CENC 解密→出画面」全链路                                                                                                                            | 完成（**4/4 集成功**）              | 1080p 单集 7,923,313 B → `deriveContentKey` → `decryptCenc` → `hevc`/`hvc1`/1080x1920/118.56s，第 60 秒帧为真实画面                                                                   |
+| T19 | 验证 SDK 适配器（Transport 层改写请求/响应）                                                                                                                                 | 完成（**可行**）                    | `resolvePlayback()` 原生调用返回 4 档 + `contentKey=d41d4020db578b9d7b2d030cfede8373`，与手工 `deriveContentKey` 结果一致                                                             |
 
 ### 10.2 待办
 
-| # | 任务 | 依赖 | 备注 |
-| --- | --- | --- | --- |
-| T0 | 把适配器落进 `apps/hongguo/server/src/media/playback-transport.ts` | **完成** | `media.module.ts` 注册装饰器。9411 实测：playback 200 / 5 档 / 1080p 下载 7,923,313 B 可解码 |
-| T0c | 查明 sprite（`big_thumbs`）缺失 | T0 | 新接口原始响应里没有 `big_thumbs`，试 6 组 `biz_param` 均无。前端 `retry: false` 不阻塞播放 |
-| T0d | 给上游 `openhongguo` 提 issue / PR | 无 | 治本。把 `playback-transport.ts` 的三处改写作为修复建议提交 |
-| T0b | 把根因与修复建议提给上游 `openhongguo` | 无 | 治本。与 T0 不冲突，可并行 |
-| T9 | §7 第 4 项：Android 端 CENC 解密性能 | **T0** | 桌面中位 62 ms，移动端待测。T0 完成后即可用真实密文样本测 |
-| T10 | §7 第 5 项：HEIC 封面在 WebView 内解码 | T4 | |
-| T12 | 把 `server/src/media/cenc.ts` 的 `node:crypto` 换成 WebCrypto，下沉到 `shared/` | T9 | 仅一处平台依赖。若最终采用 6.2 的「路径二（极薄服务端）」，此项可不做 |
-| T13 | 写 `/api/*` → SDK 适配层，让现有 web 页面真正拿到数据 | T5 | 目前正式页面 `api/feed` 报 404 |
-| T14 | 真机复跑 T6/T9（模拟器性能不等同真机） | 真机 | |
-| T15 | 按 T0 / T9 / T13 结果决定是否投原生（路线 B） | T0 | T11（后台播放）经用户确认已出需求范围，不再验证 |
+| #   | 任务                                                                            | 依赖     | 备注                                                                                         |
+| --- | ------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| T0  | 把适配器落进 `apps/hongguo/server/src/media/playback-transport.ts`              | **完成** | `media.module.ts` 注册装饰器。9411 实测：playback 200 / 5 档 / 1080p 下载 7,923,313 B 可解码 |
+| T0c | 查明 sprite（`big_thumbs`）缺失                                                 | T0       | 新接口原始响应里没有 `big_thumbs`，试 6 组 `biz_param` 均无。前端 `retry: false` 不阻塞播放  |
+| T0d | 给上游 `openhongguo` 提 issue / PR                                              | 无       | 治本。把 `playback-transport.ts` 的三处改写作为修复建议提交                                  |
+| T0b | 把根因与修复建议提给上游 `openhongguo`                                          | 无       | 治本。与 T0 不冲突，可并行                                                                   |
+| T9  | §7 第 4 项：Android 端 CENC 解密性能                                            | **T0**   | 桌面中位 62 ms，移动端待测。T0 完成后即可用真实密文样本测                                    |
+| T10 | §7 第 5 项：HEIC 封面在 WebView 内解码                                          | T4       |                                                                                              |
+| T12 | 把 `server/src/media/cenc.ts` 的 `node:crypto` 换成 WebCrypto，下沉到 `shared/` | T9       | 仅一处平台依赖。若最终采用 6.2 的「路径二（极薄服务端）」，此项可不做                        |
+| T13 | 写 `/api/*` → SDK 适配层，让现有 web 页面真正拿到数据                           | T5       | 目前正式页面 `api/feed` 报 404                                                               |
+| T14 | 真机复跑 T6/T9（模拟器性能不等同真机）                                          | 真机     |                                                                                              |
+| T15 | 按 T0 / T9 / T13 结果决定是否投原生（路线 B）                                   | T0       | T11（后台播放）经用户确认已出需求范围，不再验证                                              |
 
 ### 10.3 已知遗留问题
 
-| 项 | 现象 | 影响 |
-| --- | --- | --- |
-| **SDK 仍调已下线接口（P0）** | `openhongguo@0.1.0` 与 `@0.2.0` 都只调 `video_model/v1`，该接口返回 HTTP 200 + 0 字节 | 现有自建 server 因此 `/api/episodes/:id/playback` 500。绕过方式已确认（T0）。**注意**：不是设备身份问题，也不是 IP/UA/签名问题，见 7.1.2 的排除表 |
-| 上游下线时刻未确证 | 可观测边界：14:52:56 最后一次成功产物，22:36 首次测到 0 字节 | 不影响修复，只影响「为什么今天下午还能用」的叙事。写入待实测 |
-| `apps/hongguo/AGENTS.md:16` 核心契约冲突 | 原文要求「浏览器不接触上游」，签名只在服务端。Android App 必须把签名下移到设备端 | 需明确契约边界：该约束针对 `web/`；Android 是独立客户端，不引用 `web/` 的签名路径 |
-| 正式页面无数据 | `api/feed` 等全部 404，页面显示「加载失败：HTTP 404」 | 预期行为，需 T13 解决 |
-| `canPlayType` 探测陷阱 | `codecs="hvc1"` 返回空字符串（误判不支持），须用 `hvc1.1.6.L120.90` 形式 | 写能力探测时不得只用 `hvc1` |
-| 模拟器性能不代表真机 | `discover` 7174–7408 ms 含 3 次真实上游请求（其中 `cell/change` 响应体 2.7 MB）；HEVC 仅软件解码 | 需 T14 |
+| 项                                       | 现象                                                                                             | 影响                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SDK 仍调已下线接口（P0）**             | `openhongguo@0.1.0` 与 `@0.2.0` 都只调 `video_model/v1`，该接口返回 HTTP 200 + 0 字节            | 现有自建 server 因此 `/api/episodes/:id/playback` 500。绕过方式已确认（T0）。**注意**：不是设备身份问题，也不是 IP/UA/签名问题，见 7.1.2 的排除表 |
+| 上游下线时刻未确证                       | 可观测边界：14:52:56 最后一次成功产物，22:36 首次测到 0 字节                                     | 不影响修复，只影响「为什么今天下午还能用」的叙事。写入待实测                                                                                      |
+| `apps/hongguo/AGENTS.md:16` 核心契约冲突 | 原文要求「浏览器不接触上游」，签名只在服务端。Android App 必须把签名下移到设备端                 | 需明确契约边界：该约束针对 `web/`；Android 是独立客户端，不引用 `web/` 的签名路径                                                                 |
+| 正式页面无数据                           | `api/feed` 等全部 404，页面显示「加载失败：HTTP 404」                                            | 预期行为，需 T13 解决                                                                                                                             |
+| `canPlayType` 探测陷阱                   | `codecs="hvc1"` 返回空字符串（误判不支持），须用 `hvc1.1.6.L120.90` 形式                         | 写能力探测时不得只用 `hvc1`                                                                                                                       |
+| 模拟器性能不代表真机                     | `discover` 7174–7408 ms 含 3 次真实上游请求（其中 `cell/change` 响应体 2.7 MB）；HEVC 仅软件解码 | 需 T14                                                                                                                                            |

@@ -12,12 +12,12 @@
 
 ## 1. 环境
 
-| 项 | 值 |
-| --- | --- |
-| Node | 22.20.0 |
-| pnpm | 11.24.0（仓库根 `package.json` 的 `packageManager` 字段已钉死） |
-| 生产端口 | 9133（server 同时托管 `web/dist`） |
-| 开发端口 | 5173（Vite，仅开发期） |
+| 项       | 值                                                              |
+| -------- | --------------------------------------------------------------- |
+| Node     | 22.20.0                                                         |
+| pnpm     | 11.24.0（仓库根 `package.json` 的 `packageManager` 字段已钉死） |
+| 生产端口 | 9133（server 同时托管 `web/dist`）                              |
+| 开发端口 | 5173（Vite，仅开发期）                                          |
 
 启动方式：
 
@@ -48,16 +48,16 @@ pnpm hongguo:start   # 生产：只启动 server，单端口 9133
 
 关键验证点：
 
-| 项 | 结果 |
-| --- | --- |
-| CENC 解密后 `codec_tag` | `hvc1`（原为 `encv`），`mp4a`（原为 `enca`） |
-| ffmpeg 全量解码 | 360p / 720p / 1080p 均无错误输出 |
-| 解密耗时 | 360p 4.3MB / 23ms；1080p 14.8MB / 18–20ms |
-| Range | `0-99 → 206 + 100 字节`；`99999999- → 416`；`HEAD → 200` |
-| 封面转码 | HEIC 92KB → JPEG 400×572，首次 105ms，命中缓存 13ms |
-| 封面缩放 | `w=240` → 240×343，30KB |
-| 雪碧图 | 545 帧 → 6 张 2400×1360 JPEG，单张约 500KB |
-| 雪碧图分片 | 第 500 秒 → `sheet 5`、`position 0px 0px`，正确 |
+| 项                      | 结果                                                     |
+| ----------------------- | -------------------------------------------------------- |
+| CENC 解密后 `codec_tag` | `hvc1`（原为 `encv`），`mp4a`（原为 `enca`）             |
+| ffmpeg 全量解码         | 360p / 720p / 1080p 均无错误输出                         |
+| 解密耗时                | 360p 4.3MB / 23ms；1080p 14.8MB / 18–20ms                |
+| Range                   | `0-99 → 206 + 100 字节`；`99999999- → 416`；`HEAD → 200` |
+| 封面转码                | HEIC 92KB → JPEG 400×572，首次 105ms，命中缓存 13ms      |
+| 封面缩放                | `w=240` → 240×343，30KB                                  |
+| 雪碧图                  | 545 帧 → 6 张 2400×1360 JPEG，单张约 500KB               |
+| 雪碧图分片              | 第 500 秒 → `sheet 5`、`position 0px 0px`，正确          |
 
 ---
 
@@ -93,7 +93,7 @@ load = (): Promise<string | null> => { ... }
 **修法**：
 
 ```ts
-new FastifyAdapter({ exposeHeadRoutes: false })
+new FastifyAdapter({ exposeHeadRoutes: false });
 ```
 
 ### 3.4 `encv` sample entry 固定字段是 78 字节
@@ -105,7 +105,7 @@ new FastifyAdapter({ exposeHeadRoutes: false })
 **修法**：
 
 ```ts
-const childStart = entry.type === 'encv' ? entry.body + 78 : entry.body + 28
+const childStart = entry.type === 'encv' ? entry.body + 78 : entry.body + 28;
 ```
 
 ### 3.5 生命周期顺序：装饰器必须在 client 创建前注册
@@ -179,12 +179,12 @@ TanStack Query 只在 `pending` 状态应用 placeholder，进入最终 `error` 
 
 每张固定 `gridX × gridY` 格，帧数超出就分多张，**最后一张也补满**：
 
-| `img_num` | 网格 | 张数 | `ceil(num/100)` |
-| --- | --- | --- | --- |
-| 97 | 10×10 | 1 | 1 ✅ |
-| 147 | 10×10 | 2 | 2 ✅ |
-| 355 | 10×10 | 4 | 4 ✅ |
-| 545 | 10×10 | 6 | 6 ✅ |
+| `img_num` | 网格  | 张数 | `ceil(num/100)` |
+| --------- | ----- | ---- | --------------- |
+| 97        | 10×10 | 1    | 1 ✅            |
+| 147       | 10×10 | 2    | 2 ✅            |
+| 355       | 10×10 | 4    | 4 ✅            |
+| 545       | 10×10 | 6    | 6 ✅            |
 
 所有张转 JPEG 后都是 2400×1360，**不能用图片高度推断有效帧数**。
 
@@ -193,7 +193,7 @@ TanStack Query 只在 `pending` 状态应用 placeholder，进入最终 `error` 
 实测某集 `img_num=110`、`duration=110.334`、`interval=1`，`ceil` 得 111 但只有 110 帧。按时间取帧必须 clamp：
 
 ```ts
-const frame = Math.min(Math.floor(position / interval), frameCount - 1)
+const frame = Math.min(Math.floor(position / interval), frameCount - 1);
 ```
 
 ### 4.3 同一集不同清晰度共用一把密钥
@@ -205,6 +205,8 @@ const frame = Math.min(Math.floor(position / interval), frameCount - 1)
 ### 4.4 `video_id` 与 `episode_id` 相同
 
 实测 `video_model` 请求体的 `video_id` 与响应里的 `episode_id` 是同一个值。捕获器仍两个键都存一份，不依赖这个巧合。
+
+`openhongguo@0.4.2` 的 `resolvePlayback` 原生走 V5 播放接口 `/novel/player/multi_video_model/player/v1`，响应把 `video_model` 放在 `data["1004"][episodeId]`（或平铺 `data[episodeId]`）。`VideoModelCapture` 与 Android 的 `hg-adapter.js` 都按请求里的 episode id 读取这三种形态，不再需要旧的 `video_model` → `multi_video_model` 请求改写。
 
 ### 4.5 搜索与 `getSeriesBatch`
 
@@ -230,79 +232,79 @@ const frame = Math.min(Math.floor(position / interval), frameCount - 1)
 
 ### 5.1 已完成
 
-| 模块 | 文件 | 状态 |
-| --- | --- | --- |
-| shared / 字节工具 | `shared/src/bytes.ts` | ✅ |
-| shared / spade 还原 | `shared/src/spade.ts` | ✅ 6 组真实向量通过 |
-| shared / MP4 解析 | `shared/src/mp4.ts` | ✅ 含 `moov` 前置校验、`frma` codec 恢复 |
-| shared / API 契约 | `shared/src/schemas/api.ts` | ✅ |
-| server / CENC 解密 | `server/src/media/cenc.ts` | ✅ ffmpeg 验证 + 26 个用例 |
-| server / Range 解析 | `server/src/media/range.ts` | ✅ 9 个边界用例 |
-| server / SDK 封装 | `server/src/hongguo/hongguo.service.ts` | ✅ |
-| server / 目录服务 | `server/src/catalog/` | ✅ 含榜单、缓存键、搜索归一化 |
-| server / 播放 | `server/src/media/` | ✅ 清晰度按短边判定（`resolutionOf` 用 `Math.min(width, height)`）、多地址回退、超时、大小上限、错误分类 |
-| server / 封面 | `server/src/cover/` | ✅ 令牌化代理，上限 100 个 / 24 MB |
-| server / 雪碧图 | `server/src/media/sprite.service.ts`、`server/src/cover/sprite-cache.service.ts` | ✅ 写后异步清理 |
-| server / 数据库 | `server/src/db/` | ✅ Drizzle 迁移已生成，`devices` 表在用 |
-| web / 首页 | `web/src/routes/feed-route.tsx` | ✅ 含离线快照与 18/12 分页 |
-| web / 搜索 | `web/src/routes/search-route.tsx` | ✅ 防抖、历史、建议 |
-| web / 详情 | `web/src/routes/series-route.tsx` | ✅ 含单集与批量下载 |
-| web / 播放 | `web/src/routes/player-route.tsx` | ✅ |
-| web / 历史 | `web/src/routes/history-route.tsx` | ✅ |
-| web / 收藏 | `web/src/routes/favorites-route.tsx` | ✅ 收藏与追更两个独立开关 |
-| web / 榜单 | `web/src/routes/ranking-route.tsx` | ✅ |
-| web / 手势 | `web/src/features/player/use-gestures.ts` | ✅ 上滑切集、双击播放暂停、长按 2× 均已接 |
-| web / 键盘 | `web/src/features/player/shortcuts.ts` | ✅ Space / 方向键 / F / M，按 `event.code` 规范化 |
-| web / 画幅 | `web/src/features/player/frame-mode.ts` | ✅ contain / cover / fill 三档，不持久化 |
-| web / 缓冲区间 | `web/src/features/player/buffered-ranges.ts` | ✅ 合并相邻区间后分段绘制 |
-| web / 错误分类 | `web/src/features/player/playback-error.ts` | ✅ 按服务端 `code` 给文案与动作 |
-| web / 下载 | `web/src/features/download/` | ✅ 并发上限 2，排队可取消 |
-| 构建产物 | `shared/dist`、`server/dist`、`web/dist` | ✅ 三个包的 `dist/` 均已存在，且由 `apps/hongguo/.gitignore` 的 `dist/` 规则排除 |
+| 模块                | 文件                                                                             | 状态                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| shared / 字节工具   | `shared/src/bytes.ts`                                                            | ✅                                                                                                       |
+| shared / spade 还原 | `shared/src/spade.ts`                                                            | ✅ 6 组真实向量通过                                                                                      |
+| shared / MP4 解析   | `shared/src/mp4.ts`                                                              | ✅ 含 `moov` 前置校验、`frma` codec 恢复                                                                 |
+| shared / API 契约   | `shared/src/schemas/api.ts`                                                      | ✅                                                                                                       |
+| server / CENC 解密  | `server/src/media/cenc.ts`                                                       | ✅ ffmpeg 验证 + 26 个用例                                                                               |
+| server / Range 解析 | `server/src/media/range.ts`                                                      | ✅ 9 个边界用例                                                                                          |
+| server / SDK 封装   | `server/src/hongguo/hongguo.service.ts`                                          | ✅                                                                                                       |
+| server / 目录服务   | `server/src/catalog/`                                                            | ✅ 含榜单、缓存键、搜索归一化                                                                            |
+| server / 播放       | `server/src/media/`                                                              | ✅ 清晰度按短边判定（`resolutionOf` 用 `Math.min(width, height)`）、多地址回退、超时、大小上限、错误分类 |
+| server / 封面       | `server/src/cover/`                                                              | ✅ 令牌化代理，上限 100 个 / 24 MB                                                                       |
+| server / 雪碧图     | `server/src/media/sprite.service.ts`、`server/src/cover/sprite-cache.service.ts` | ✅ 写后异步清理                                                                                          |
+| server / 数据库     | `server/src/db/`                                                                 | ✅ Drizzle 迁移已生成，`devices` 表在用                                                                  |
+| web / 首页          | `web/src/routes/feed-route.tsx`                                                  | ✅ 含离线快照与 18/12 分页                                                                               |
+| web / 搜索          | `web/src/routes/search-route.tsx`                                                | ✅ 防抖、历史、建议                                                                                      |
+| web / 详情          | `web/src/routes/series-route.tsx`                                                | ✅ 含单集与批量下载                                                                                      |
+| web / 播放          | `web/src/routes/player-route.tsx`                                                | ✅                                                                                                       |
+| web / 历史          | `web/src/routes/history-route.tsx`                                               | ✅                                                                                                       |
+| web / 收藏          | `web/src/routes/favorites-route.tsx`                                             | ✅ 收藏与追更两个独立开关                                                                                |
+| web / 榜单          | `web/src/routes/ranking-route.tsx`                                               | ✅                                                                                                       |
+| web / 手势          | `web/src/features/player/use-gestures.ts`                                        | ✅ 上滑切集、双击播放暂停、长按 2× 均已接                                                                |
+| web / 键盘          | `web/src/features/player/shortcuts.ts`                                           | ✅ Space / 方向键 / F / M，按 `event.code` 规范化                                                        |
+| web / 画幅          | `web/src/features/player/frame-mode.ts`                                          | ✅ contain / cover / fill 三档，不持久化                                                                 |
+| web / 缓冲区间      | `web/src/features/player/buffered-ranges.ts`                                     | ✅ 合并相邻区间后分段绘制                                                                                |
+| web / 错误分类      | `web/src/features/player/playback-error.ts`                                      | ✅ 按服务端 `code` 给文案与动作                                                                          |
+| web / 下载          | `web/src/features/download/`                                                     | ✅ 并发上限 2，排队可取消                                                                                |
+| 构建产物            | `shared/dist`、`server/dist`、`web/dist`                                         | ✅ 三个包的 `dist/` 均已存在，且由 `apps/hongguo/.gitignore` 的 `dist/` 规则排除                         |
 
 ### 5.2 未完成 / 待办
 
-| 项 | 说明 |
-| --- | --- |
-| 设备池轮换 | 当前只有一台设备。`ANONYMOUS_LIMITED` 时 `resetDevice()` 可重置，但没有多设备池 |
-| `playback` 表未实际使用 | schema 已建，但播放解析结果还没落库（当前每次重新解析） |
-| Firefox HEVC 预检测 | 有按错误码分类的提示，但没做 `MediaSource.isTypeSupported` 预检测 |
-| 移动端真机 | 只用 Playwright 模拟过视口，没上真机 |
-| 外链 URL 安全校验 | 当前没有用户可输入的外链入口，未做统一白名单 |
-| 播放偏好严格校验 | 偏好项少且都是枚举，未引入独立 Zod 校验层 |
-| 封面与雪碧图的定时清理 | 两个 `evict` 都是写后触发，没有定时任务 |
+| 项                      | 说明                                                                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 设备池轮换              | 当前只有一台设备。`openhongguo@0.4.2` 默认会在 `DEVICE_REJECTED` / 播放空结果时自动换设备，本服务显式设 `deviceResets: 0` 关闭以保持单设备行为；`resetDevice()` 仍可手动重置，但没有多设备池 |
+| `playback` 表未实际使用 | schema 已建，但播放解析结果还没落库（当前每次重新解析）                                                                                                                                      |
+| Firefox HEVC 预检测     | 有按错误码分类的提示，但没做 `MediaSource.isTypeSupported` 预检测                                                                                                                            |
+| 移动端真机              | 只用 Playwright 模拟过视口，没上真机                                                                                                                                                         |
+| 外链 URL 安全校验       | 当前没有用户可输入的外链入口，未做统一白名单                                                                                                                                                 |
+| 播放偏好严格校验        | 偏好项少且都是枚举，未引入独立 Zod 校验层                                                                                                                                                    |
+| 封面与雪碧图的定时清理  | 两个 `evict` 都是写后触发，没有定时任务                                                                                                                                                      |
 
 ### 5.3 明确不做
 
-| 项 | 理由 |
-| --- | --- |
-| 访问口令 | 无威胁模型。实际隔离依赖主机防火墙与路由器 |
-| 请求作用域取消 | 上游 `discover` 约 2.5 秒，提前中止只省服务端开销；SDK 的 `Transport` 类型不接受 `AbortSignal` |
-| 并发播放上限 | 单用户单机，多标签页同时播放是低频场景；同一集的并发请求已共享 Promise |
-| 弹幕与评论 | `openhongguo` 没有评论或弹幕接口，只有 `Episode.comment_count` 一个计数字段。上游弹幕走 `/novel/commentapi/comment/list/<vid>/v1/`，需要独立的 `X-Argus` + `metasec`（`app_id=3019`）签名体系，与 SDK 现有签名不是同一套。这是新增逆向工作，不是可吸收的实现 |
-| 局域网传输与同步 | 单机单用户 |
-| 多源管理、浏览器 HEIC 解码、自定义协议、HTML 解析 | 当前架构下不适用 |
-| 解密放 Worker | 1080p 14.8 MB 实测 18–20 ms，主线程阻塞可接受 |
-| 睡眠定时器 | 单集 2–3 分钟，用户看完就走；维护 deadline、后台唤醒、跨集递减三套状态与「不做复杂状态机」的取舍冲突 |
-| 视频转码 | 不引入 ffmpeg。CENC 原地解密长度不变，Range 与偏移表都依赖这个前提 |
-| 纯前端化 | 见 `docs/reverse-engineering.md` 第 4 节：跨域预检失败，带 `Origin` 头会被判 `AUTHENTICATION_REQUIRED` |
+| 项                                                | 理由                                                                                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 访问口令                                          | 无威胁模型。实际隔离依赖主机防火墙与路由器                                                                                                                     |
+| 请求作用域取消                                    | 上游 `discover` 约 2.5 秒，提前中止只省服务端开销；SDK 的 `Transport` 类型不接受 `AbortSignal`                                                                 |
+| 并发播放上限                                      | 单用户单机，多标签页同时播放是低频场景；同一集的并发请求已共享 Promise                                                                                         |
+| 弹幕与评论                                        | `openhongguo@0.4.2` 已提供 `listDanmaku(seriesId, episodeId, options)` 公开方法；本客户端暂未接入弹幕/评论 UI 与接口，`Episode.comment_count` 仍是唯一展示字段 |
+| 局域网传输与同步                                  | 单机单用户                                                                                                                                                     |
+| 多源管理、浏览器 HEIC 解码、自定义协议、HTML 解析 | 当前架构下不适用                                                                                                                                               |
+| 解密放 Worker                                     | 1080p 14.8 MB 实测 18–20 ms，主线程阻塞可接受                                                                                                                  |
+| 睡眠定时器                                        | 单集 2–3 分钟，用户看完就走；维护 deadline、后台唤醒、跨集递减三套状态与「不做复杂状态机」的取舍冲突                                                           |
+| 视频转码                                          | 不引入 ffmpeg。CENC 原地解密长度不变，Range 与偏移表都依赖这个前提                                                                                             |
+| 纯前端化                                          | 见 `docs/reverse-engineering.md` 第 4 节：跨域预检失败，带 `Origin` 头会被判 `AUTHENTICATION_REQUIRED`                                                         |
 
 ### 5.4 已完成批次的实现要点
 
 这一节保留从早期改进计划里沉淀下来的结论。每条都能在当前代码里找到对应实现。
 
-| 主题 | 结论 | 证据 |
-| --- | --- | --- |
-| 首页分页 | 离线快照必须用 `placeholderData`，用 `initialData` 会把 `cursor: null` 写进 cache 并终止分页 | `web/src/features/feed/feed-paging.ts` 的 `buildFeedQueryOptions`；测试断言有快照时没有 `initialData` 键 |
-| 离线兜底 | `isPlaceholderData` 不能当判据，进入 `error` 后会被置回 `false` | `shouldFallBackToSnapshot(isError, hasSnapshot)` |
-| 缓存键 | 不用固定分隔符，也不用 `?? 'first'` 默认值 | `server/src/catalog/cache-key.ts` 的 `cacheKeyOf` |
-| 榜单名次 | 用 `position`，不用 `rank` | `server/src/catalog/ranking-rows.ts` |
-| 批量下载 | 不新增接口与队列，逐集 `enqueue` 进同一个 `DownloadQueue`，并发上限 2 | `web/src/features/download/use-download.ts` 的 `MAX_CONCURRENT_DOWNLOADS = 2` |
-| 批量选择 | `selectionState` 返回 `none` / `partial` / `all`；部分选中时再点全选变全选，不清空 | `web/src/features/download/download-selection.ts` |
-| 下载档位 | `definition` 在入队时冻结，之后不读全局偏好 | `web/src/features/download/download-queue.ts` 的 `DownloadTask` |
-| 集号列 | `w-16` 加 `whitespace-nowrap`。48px 装不下「第 53 集」会折行 | `web/src/features/download/download-panel.tsx` |
-| 收藏与追更 | 两个独立布尔量 `favorite` / `following`，不是三态枚举；只有 `following` 产生更新角标 | `web/src/features/follow/follow-model.ts` |
-| 收藏页卡片 | 另写专用卡片，不复用 `SeriesCard`。整卡是 `<button>`，内层再放取消收藏按钮会造成嵌套按钮 | `web/src/routes/favorites-route.tsx` |
-| 首页分页尺寸 | 宽视口 18 条、窄视口 12 条；补页序列是 7 → 13 → 19，按页粒度落不到目标值，所以渲染量由独立门槛控制 | `web/src/features/feed/feed-paging.ts` |
+| 主题         | 结论                                                                                               | 证据                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 首页分页     | 离线快照必须用 `placeholderData`，用 `initialData` 会把 `cursor: null` 写进 cache 并终止分页       | `web/src/features/feed/feed-paging.ts` 的 `buildFeedQueryOptions`；测试断言有快照时没有 `initialData` 键 |
+| 离线兜底     | `isPlaceholderData` 不能当判据，进入 `error` 后会被置回 `false`                                    | `shouldFallBackToSnapshot(isError, hasSnapshot)`                                                         |
+| 缓存键       | 不用固定分隔符，也不用 `?? 'first'` 默认值                                                         | `server/src/catalog/cache-key.ts` 的 `cacheKeyOf`                                                        |
+| 榜单名次     | 用 `position`，不用 `rank`                                                                         | `server/src/catalog/ranking-rows.ts`                                                                     |
+| 批量下载     | 不新增接口与队列，逐集 `enqueue` 进同一个 `DownloadQueue`，并发上限 2                              | `web/src/features/download/use-download.ts` 的 `MAX_CONCURRENT_DOWNLOADS = 2`                            |
+| 批量选择     | `selectionState` 返回 `none` / `partial` / `all`；部分选中时再点全选变全选，不清空                 | `web/src/features/download/download-selection.ts`                                                        |
+| 下载档位     | `definition` 在入队时冻结，之后不读全局偏好                                                        | `web/src/features/download/download-queue.ts` 的 `DownloadTask`                                          |
+| 集号列       | `w-16` 加 `whitespace-nowrap`。48px 装不下「第 53 集」会折行                                       | `web/src/features/download/download-panel.tsx`                                                           |
+| 收藏与追更   | 两个独立布尔量 `favorite` / `following`，不是三态枚举；只有 `following` 产生更新角标               | `web/src/features/follow/follow-model.ts`                                                                |
+| 收藏页卡片   | 另写专用卡片，不复用 `SeriesCard`。整卡是 `<button>`，内层再放取消收藏按钮会造成嵌套按钮           | `web/src/routes/favorites-route.tsx`                                                                     |
+| 首页分页尺寸 | 宽视口 18 条、窄视口 12 条；补页序列是 7 → 13 → 19，按页粒度落不到目标值，所以渲染量由独立门槛控制 | `web/src/features/feed/feed-paging.ts`                                                                   |
 
 已落地的稳定性项：搜索输入 300 ms 防抖与请求取消（`web/src/lib/debounced-suggest.ts`）、
 目录 TTL 缓存（`server/src/catalog/catalog.service.ts`）、封面上限 100 个 / 24 MB
@@ -341,10 +343,10 @@ pnpm hongguo:verify      # 上面四项串行
 
 ## 7. 已知限制
 
-| 限制 | 影响 | 现状 |
-| --- | --- | --- |
-| 只支持 HEVC 直放 | Firefox 多数平台播不了 | 有错误码分类提示，无预检测 |
-| 单设备 | 配额耗尽即不可用 | 未实现轮换 |
-| 无转码 | 老设备可能性能不足 | 已明确不做 |
-| 密钥仅内存 | 进程重启要重新解析 | 可接受 |
-| 视频缓存按集+清晰度 | 同集切档会占两份磁盘 | LRU 40 个兜底 |
+| 限制                | 影响                   | 现状                       |
+| ------------------- | ---------------------- | -------------------------- |
+| 只支持 HEVC 直放    | Firefox 多数平台播不了 | 有错误码分类提示，无预检测 |
+| 单设备              | 配额耗尽即不可用       | 未实现轮换                 |
+| 无转码              | 老设备可能性能不足     | 已明确不做                 |
+| 密钥仅内存          | 进程重启要重新解析     | 可接受                     |
+| 视频缓存按集+清晰度 | 同集切档会占两份磁盘   | LRU 40 个兜底              |

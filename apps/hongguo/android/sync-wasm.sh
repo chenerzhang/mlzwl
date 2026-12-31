@@ -6,9 +6,11 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="$(cd "$here/../../.." && pwd)"
-sdk_dir="$repo_root/node_modules/.pnpm/openhongguo@0.1.0/node_modules/openhongguo/dist"
+server_dir="$(cd "$here/../server" && pwd)"
 dest="$here/app/src/main/assets"
+
+# 从 server 的依赖解析 openhongguo 的实际安装目录，不写死版本号。
+sdk_dir="$(cd "$server_dir" && node --input-type=module -e "import { fileURLToPath } from 'node:url'; import { dirname, join } from 'node:path'; console.log(join(dirname(fileURLToPath(import.meta.resolve('openhongguo'))), 'dist'))")"
 
 if [[ ! -f "$sdk_dir/openhongguo.wasm" ]]; then
   echo "找不到 $sdk_dir/openhongguo.wasm" >&2

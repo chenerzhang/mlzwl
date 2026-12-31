@@ -333,9 +333,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.mlzwl.hongguo.shell/.MainActivity --es target index
 ```
 
-注意：debug 构建的默认 `SHELL_START_URL` 是 Vite dev server（`http://10.0.2.2:5173/`），
-它不经过适配层。**要看自包含效果必须传 `--es target index`**，那条路径走
-`https://appassets.androidplatform.net/index.html`。
+debug 与 release 构建的默认 `SHELL_START_URL` 都是 `https://appassets.androidplatform.net/index.html`，
+由 WebViewAssetLoader 托管打包进 APK 的 `web/dist`，不经过 Vite dev server。
+探针页仍需传 `--es target <name>` 进入。
 
 其它探针页：
 
@@ -376,22 +376,22 @@ curl -s http://127.0.0.1:9333/json/list
 
 ## 结构
 
-| 文件                       | 作用                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `MainActivity.kt`          | WebView 装配、`WebViewAssetLoader`、`WebMessageListener` 桥接                      |
-| `InjectingAssetHandler.kt` | 托管 assets，并把适配层脚本插到 `index.html` 的 `<head>` 最前                      |
-| `HttpTransport.kt`         | OkHttp 发请求；`execute` 走 Base64（SDK 用），`downloadToFile` 流式落盘（视频用）  |
-| `CoverHandler.kt`          | `/api/cover`：HEIC → JPEG，LRU 缓存                                                |
-| `VideoProxyHandler.kt`     | `/api/video`：视频字节流式落盘后交给 `FileInputStream`；引用计数保护正在播放的那份 |
-| `DownloadHandler.kt`       | 下载落盘：三段式桥接命令 + MediaStore 写入公共下载目录                             |
-| `SpriteHandler.kt`         | `/api/sprite-sheet`：HEIC 雪碧图 → JPEG，**不降采样**                              |
-| `assets/hg-adapter.js`     | `/api/*` 适配层：15 个端点、mapper、视频接口改写、CENC 触发、`<a download>` 接管   |
-| `assets/hg-cenc.js`        | WebCrypto AES-CTR 解 CENC                                                          |
-| `assets/hg-mp4.js`         | 从 `shared/src/mp4.ts` 打包的 MP4 box 解析器                                       |
-| `assets/probe.html`        | WASM 探针                                                                          |
-| `assets/origin-test.html`  | WebView `fetch` 的 `Origin` 与 CORS 行为                                           |
-| `assets/media-probe.html`  | HEVC 播放探针                                                                      |
-| `sync-wasm.sh`             | 从 `node_modules` 同步 `openhongguo.wasm` 与 `wasm_exec.js`                        |
+| 文件                       | 作用                                                                                   |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `MainActivity.kt`          | WebView 装配、`WebViewAssetLoader`、`WebMessageListener` 桥接                          |
+| `InjectingAssetHandler.kt` | 托管 assets，并把适配层脚本插到 `index.html` 的 `<head>` 最前                          |
+| `HttpTransport.kt`         | OkHttp 发请求；`execute` 走 Base64（SDK 用），`downloadToFile` 流式落盘（视频用）      |
+| `CoverHandler.kt`          | `/api/cover`：HEIC → JPEG，LRU 缓存                                                    |
+| `VideoProxyHandler.kt`     | `/api/video`：视频字节流式落盘后交给 `FileInputStream`；引用计数保护正在播放的那份     |
+| `DownloadHandler.kt`       | 下载落盘：三段式桥接命令 + MediaStore 写入公共下载目录                                 |
+| `SpriteHandler.kt`         | `/api/sprite-sheet`：HEIC 雪碧图 → JPEG，**不降采样**                                  |
+| `assets/hg-adapter.js`     | `/api/*` 适配层：15 个端点、mapper、播放响应雪碧图捕获、CENC 触发、`<a download>` 接管 |
+| `assets/hg-cenc.js`        | WebCrypto AES-CTR 解 CENC                                                              |
+| `assets/hg-mp4.js`         | 从 `shared/src/mp4.ts` 打包的 MP4 box 解析器                                           |
+| `assets/probe.html`        | WASM 探针                                                                              |
+| `assets/origin-test.html`  | WebView `fetch` 的 `Origin` 与 CORS 行为                                               |
+| `assets/media-probe.html`  | HEVC 播放探针                                                                          |
+| `sync-wasm.sh`             | 从 server 依赖解析 `openhongguo`，同步 `openhongguo.wasm` 与 `wasm_exec.js`            |
 
 `openhongguo.wasm`、`wasm_exec.js`、`hg-mp4.js`、`hevc-sample.mp4`、`build/`、
 `.gradle/`、`local.properties` 均已 gitignore，不入仓。
