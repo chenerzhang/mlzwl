@@ -49,7 +49,7 @@ if (!hasSigningMaterial) {
  * 发正式版时改这里：`0.1.0` → `0.2.0`。`versionCode` 不跟着改，它由 CI 的
  * `run_number` 递增维护，人工不干预。
  */
-val baseVersion = "0.1.0"
+val baseVersion = "0.1.1"
 
 // Debug 与 Release 统一加载 APK 内的 web/dist（HTTPS appassets），
 // 不默认连本机 Vite dev server，避免触发 WebView 的 cleartext 拦截。
