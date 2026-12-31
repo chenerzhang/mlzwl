@@ -160,6 +160,9 @@ export class HongguoService implements OnApplicationBootstrap {
       profile: store,
       transport,
       log: (line) => this.logger.debug(redact(line)),
+      // 0.4.2 起 SDK 默认在 DEVICE_REJECTED / 播放空结果时自动换设备并注册新匿名设备。
+      // 这里显式关闭以保持升级前的行为：设备档案只由本服务管理，失败原样上报。
+      deviceResets: 0,
     });
     this.logger.log('upstream client ready');
     return client;

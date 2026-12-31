@@ -1,7 +1,7 @@
 # WebView 壳功能走查表
 
 对照对象：移动端 web（`http://127.0.0.1:9133/`，移动视口）与模拟器内壳
-（`https://appassets.androidplatform.net/index.html`，`--es target index`）。
+（`https://appassets.androidplatform.net/index.html`，默认入口；探针页用 `--es target <name>`）。
 
 验证方法：CDP `Input.dispatchTouchEvent` 真实触摸事件 + `Runtime.evaluate` 读 DOM 状态
 
@@ -171,7 +171,8 @@
 
 **修复**：
 
-1. `hg-adapter.js`：在 `liftVideoModel` 解析 `video_model` 时顺手调
+1. `hg-adapter.js`：在 `captureSprite` 解析 `video_model`（含 V5 的
+   `data["1004"][episodeId]` / `data[episodeId]` 形态）时顺手调
    `rememberSprite(readSprite(...))`，把 `big_thumbs` 存进 `spriteCache`
    （按 video id 与 episode id 双键，上限 32 条）。移植自
    `server/src/media/video-model-capture.service.ts` 的 `readSprite`。
@@ -1014,10 +1015,10 @@ cd apps/hongguo/android
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 
-# 2. 以自包含模式启动（走 assets，不走 Vite dev server）
+# 2. 启动（默认即走 assets，debug 与 release 一致）
 adb logcat -c
 adb shell am force-stop com.mlzwl.hongguo.shell
-adb shell am start -n com.mlzwl.hongguo.shell/.MainActivity --es target index
+adb shell am start -n com.mlzwl.hongguo.shell/.MainActivity
 
 # 3. 挂 CDP（PID 每次重装都会变）
 sleep 30

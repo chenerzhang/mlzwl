@@ -17,13 +17,16 @@ export interface VideoModelData {
 }
 
 /**
- * 捕获上游 `video_model` 响应里的原始材料。
+ * 捕获上游播放响应里的原始材料。
  *
  * 为什么需要：SDK 的 `resolvePlayback` 只返回整理过的 `PlaybackResult`，
  * 不含 `spade_a`，也不含 `big_thumbs`。这两样都要从同一份原始响应里取：
  *
  * - `spade_a`：SDK 的密钥推导失败时用本地实现兜底。
  * - `big_thumbs`：进度条雪碧图，SDK 完全没暴露。
+ *
+ * 响应可能是旧接口的 `data.video_model`，也可能是 V5 的
+ * `data["1004"][episodeId].video_model` / `data[episodeId].video_model`。
  *
  * 捕获是**短期**的：取走即删，避免内存里长期堆着密钥材料。
  */
@@ -94,7 +97,15 @@ export class VideoModelCapture {
   }
 
   private inspect(request: TransportRequest, response: TransportResponse): void {
-    if (!request.url.includes('/novel/player/video_model/')) {
+    // 只处理播放请求，避免解析无关的 transport 响应体。
+    if (
+      !request.url.includes('/novel/player/video_model/') &&
+      !request.url.includes('/novel/player/multi_video_model/')
+    ) {
+      return;
+    }
+    const requestedId = readRequestEpisodeId(request);
+    if (requestedId === undefined) {
       return;
     }
     const body = decodeBody(response);
@@ -103,11 +114,14 @@ export class VideoModelCapture {
     }
 
     const parsed: unknown = JSON.parse(body);
-    const model = readVideoModel(parsed);
+    const model = readVideoModel(parsed, requestedId);
     if (model === null) {
       return;
     }
+    this.record(model, requestedId);
+  }
 
+  private record(model: unknown, requestedId: string): void {
     const capture: VideoModelData = {};
     const spadeA = readSpadeA(model);
     if (spadeA !== undefined) {
@@ -129,12 +143,9 @@ export class VideoModelCapture {
       return;
     }
 
-    // 实测请求体的 video_id 与 episode_id 相同，但不保证永远相同，两个键都存。
-    const keys = new Set<string>();
-    const fromRequest = readRequestVideoId(request);
-    if (fromRequest !== undefined) {
-      keys.add(fromRequest);
-    }
+    // 实测请求体里的 id 与响应的 episode_id 相同，但不保证永远相同，两个键都存。
+    // 只关联这一集自己的捕获，不能把同批请求的其他集也指到同一份数据上。
+    const keys = new Set<string>([requestedId]);
     const fromResponse = readString(model, ['episode_id']);
     if (fromResponse !== undefined) {
       keys.add(fromResponse);
@@ -195,26 +206,69 @@ function decodeBody(response: TransportResponse): string | null {
   return bytes.toString('utf8');
 }
 
-function readRequestVideoId(request: TransportRequest): string | undefined {
-  if (request.body.length === 0) {
+/**
+ * 取出请求里的 episode / video id。
+ *
+ * 两种播放请求都要认：
+ * - 旧接口 `video_model/v1`：`{"video_id": "<episodeId>"}`。
+ * - V5 播放接口（0.4.2 默认）：`{"mixed_video_id_map": {"1004": ["<episodeId>"]}}`，
+ *   请求体可能先 gzip 压缩，所以先按魔数解压再解析。
+ */
+function readRequestEpisodeId(request: TransportRequest): string | undefined {
+  const text = decodeRequestBody(request);
+  if (text === null) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(Buffer.from(request.body).toString('utf8'));
-    return readString(parsed, ['video_id']);
+    parsed = JSON.parse(text);
   } catch {
     return undefined;
   }
+  const videoId = readString(parsed, ['video_id']);
+  if (videoId !== undefined) {
+    return videoId;
+  }
+  const grouped = readPath(parsed, ['mixed_video_id_map', MIXED_VIDEO_ID_KEY]);
+  if (!Array.isArray(grouped)) {
+    return undefined;
+  }
+  const first = grouped[0];
+  return typeof first === 'string' && first.length > 0 ? first : undefined;
 }
 
+function decodeRequestBody(request: TransportRequest): string | null {
+  if (request.body.length === 0) {
+    return null;
+  }
+  let bytes = Buffer.from(request.body);
+  if (bytes.length > 1 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    try {
+      bytes = gunzipSync(bytes);
+    } catch {
+      return null;
+    }
+  }
+  return bytes.toString('utf8');
+}
+
+/** `mixed_video_id_map` 的短剧视频键，与上游播放请求一致。 */
+const MIXED_VIDEO_ID_KEY = '1004';
+
 /**
- * 取出 `data.video_model`。
+ * 取出某一集的 `video_model`。
  *
- * 注意它是**字符串化的 JSON**，不是对象。上游这么嵌套是为了让外层解析器
- * 不关心它的结构。
+ * 三种响应形态都要认，`video_model` 都是**字符串化的 JSON**：
+ * - 旧接口 `video_model/v1`：`data.video_model`。
+ * - V5 接口按短剧视频分组：`data["1004"][episodeId].video_model`。
+ * - V5 接口按集平铺：`data[episodeId].video_model`。
  */
-function readVideoModel(payload: unknown): unknown {
-  const raw = readPath(payload, ['data', 'video_model']);
+function readVideoModel(payload: unknown, episodeId: string): unknown {
+  const data = readPath(payload, ['data']);
+  const raw =
+    readPath(data, ['video_model']) ??
+    readPath(data, [MIXED_VIDEO_ID_KEY, episodeId, 'video_model']) ??
+    readPath(data, [episodeId, 'video_model']);
   if (typeof raw !== 'string') {
     return null;
   }
@@ -230,10 +284,8 @@ function readVideoModel(payload: unknown): unknown {
  *
  * 两种位置都要认：
  *
- * - 旧接口 `video_model/v1`：`video_list[].encrypt_info.spade_a`。
- * - 新接口 `multi_video_model/v1`：`video_list[].spade_a`（**顶层**，没有
- *   `encrypt_info` 这层包装）。`multi_video_model` 的响应经
- *   `playback-transport.ts` 归一后 `video_list` 已是数组，两处都能读到。
+ * - 旧接口与 V5 常规响应：`video_list[].encrypt_info.spade_a`。
+ * - 降级形态：`video_list[].spade_a`（**顶层**，没有 `encrypt_info` 包装）。
  */
 function readSpadeA(model: unknown): string | undefined {
   const videoList = readPath(model, ['video_list']);

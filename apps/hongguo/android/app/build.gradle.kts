@@ -51,6 +51,10 @@ if (!hasSigningMaterial) {
  */
 val baseVersion = "0.1.0"
 
+// Debug 与 Release 统一加载 APK 内的 web/dist（HTTPS appassets），
+// 不默认连本机 Vite dev server，避免触发 WebView 的 cleartext 拦截。
+val shellStartUrl = "https://appassets.androidplatform.net/index.html"
+
 android {
     namespace = "com.mlzwl.hongguo.shell"
     compileSdk = 36
@@ -130,14 +134,14 @@ android {
 
     buildTypes {
         debug {
-            // 调试期直接从 Vite dev server 加载，便于热更新。
+            // 与 Release 一样由 WebViewAssetLoader 托管打包进 APK 的 web/dist。
+            // 探针页用 `--es target <name>` 进入。
             isMinifyEnabled = false
-            buildConfigField("String", "SHELL_START_URL", "\"http://10.0.2.2:5173/\"")
+            buildConfigField("String", "SHELL_START_URL", "\"$shellStartUrl\"")
         }
         release {
-            // 发布期由 WebViewAssetLoader 托管打包进 APK 的 web/dist。
             isMinifyEnabled = false
-            buildConfigField("String", "SHELL_START_URL", "\"https://appassets.androidplatform.net/index.html\"")
+            buildConfigField("String", "SHELL_START_URL", "\"$shellStartUrl\"")
 
             // 有签名材料就签，没有就留空让 AGP 产出 unsigned。
             if (hasSigningMaterial) {
@@ -170,6 +174,30 @@ android {
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
     }
+}
+
+// 构建前置件：WASM 运行时、MP4 解析器与 web/dist 均由脚本或外部命令生成，
+// 不入仓。缺文件时在这里直接失败，避免 APK 静默缺资源（例如没有 hg-mp4.js
+// 时 hg-cenc.js 的 HgMp4 为 undefined，播放解密直接失败）。
+val verifyShellAssets = tasks.register("verifyShellAssets") {
+    val appDir = layout.projectDirectory
+    val required = listOf(
+        "src/main/assets/wasm_exec.js" to "在 apps/hongguo/android 下执行 ./sync-wasm.sh",
+        "src/main/assets/openhongguo.wasm" to "在 apps/hongguo/android 下执行 ./sync-wasm.sh",
+        "src/main/assets/hg-mp4.js" to "在 apps/hongguo 下执行 npx esbuild shared/src/mp4.ts --bundle --format=iife --global-name=HgMp4 --target=es2020 --outfile=android/app/src/main/assets/hg-mp4.js",
+        "../../web/dist/index.html" to "在仓库根执行 pnpm hongguo:build",
+    )
+    doLast {
+        val missing = required.filter { !appDir.file(it.first).asFile.isFile }
+        if (missing.isNotEmpty()) {
+            val detail = missing.joinToString("\n") { "  - ${it.first}：${it.second}" }
+            throw GradleException("缺少 Android 壳构建前置件：\n$detail")
+        }
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(verifyShellAssets)
 }
 
 dependencies {

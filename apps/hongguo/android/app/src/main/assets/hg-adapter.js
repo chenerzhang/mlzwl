@@ -303,7 +303,9 @@
       const created = globalThis.__openhongguo.newClient({
         transport: bridgeTransport,
         profile,
-        options: JSON.stringify({ retryAttempts: 1 }),
+        // 与 server 一致：关闭 SDK 自动换设备（0.4.2 起默认会注册新匿名设备），
+        // 设备档案只由本壳通过 profile 管理。
+        options: JSON.stringify({ retryAttempts: 1, deviceResets: 0 }),
       });
       if (created.error) {
         throw new Error('newClient 失败: ' + JSON.stringify(created.error));
@@ -355,29 +357,20 @@
   /**
    * SDK 的 Transport 契约：返回 `{ status, headers, cookies, body }`。
    *
-   * ## 为什么要在这里改写请求
-   *
-   * 上游 `POST /novel/player/video_model/v1/` 已下线（2026-11-13 之后恒返 200 + 0 字节），
-   * SDK 因此报 `ANONYMOUS_LIMITED`，播放全线失败。新接口是 `multi_video_model/v1`。
-   *
-   * SDK 是 WASM，改不动；端上也没有 server 侧那个装饰器。能挂的钩子只有这里。
-   * 逻辑移植自 `server/src/media/playback-transport.ts`，包括那个关键细节：
-   * **只删 `aid`，保留 `device_platform`**，否则上游降级成 4 档 + 另一套响应结构。
+   * `openhongguo@0.4.2` 的 `resolvePlayback` 原生走 V5 播放接口，不再需要旧的
+   * `video_model` → `multi_video_model` 请求改写。这里只负责桥接和捕获播放响应里的
+   * 雪碧图元数据。
    */
   function bridgeTransport(req) {
-    const rewritten = toMultiVideoModel(req);
-    const sent = rewritten === null ? req : rewritten.request;
-
-    return postToHost(sent).then((msg) => {
+    return postToHost(req).then((msg) => {
       const response = {
         status: msg.status,
         headers: msg.headers || {},
         cookies: msg.cookies || {},
-        body: msg.bodyBase64
-          ? Uint8Array.from(atob(msg.bodyBase64), (c) => c.charCodeAt(0))
-          : new Uint8Array(0),
+        body: msg.bodyBase64 ? Uint8Array.from(atob(msg.bodyBase64), (c) => c.charCodeAt(0)) : new Uint8Array(0),
       };
-      return rewritten === null ? response : liftVideoModel(response, rewritten.videoId);
+      captureSprite(req, response);
+      return response;
     });
   }
 
@@ -406,177 +399,142 @@
     });
   }
 
-  // ---- 视频接口改写（移植自 server/src/media/playback-transport.ts）
+  // ---- 播放响应里的雪碧图元数据
 
   const VIDEO_MODEL_PATH = '/novel/player/video_model/';
-  const MULTI_VIDEO_MODEL_PATH = '/novel/player/multi_video_model/v1/';
-  /** 实测只有 1024 能取到数据，其它值上游报 `code 100001 参数错误`。 */
-  const VIDEO_PLATFORM = 1024;
-  /** `mixed_video_id_map` 的键；`hongguo-drama` 用这个值，实测可用。 */
-  const MIXED_VIDEO_ID_KEY = '1004';
+  const MULTI_VIDEO_MODEL_PATH = '/novel/player/multi_video_model/';
 
-  function toMultiVideoModel(req) {
-    if (typeof req.url !== 'string' || req.url.indexOf(VIDEO_MODEL_PATH) < 0) {
+  /** 从请求里取这一集的 id：旧接口 `video_id` 或 V5 的 `mixed_video_id_map`。 */
+  function readRequestEpisodeId(req) {
+    if (!req || !req.body || req.body.length === 0) {
       return null;
     }
-    const videoId = readVideoId(req);
-    if (videoId === null) {
-      return null;
-    }
-    const url = new URL(req.url);
-    url.pathname = MULTI_VIDEO_MODEL_PATH;
-    // 只删 `aid`。它与 `device_platform=android` 同时出现时上游返回 0 字节。
-    // 不要顺手删 `device_platform`：那会让上游降级成 4 档 + 另一套结构。
-    url.searchParams.delete('aid');
-
-    const body = JSON.stringify({
-      biz_param: { need_all_video_definition: true, video_platform: VIDEO_PLATFORM },
-      mixed_video_id_map: { [MIXED_VIDEO_ID_KEY]: [videoId] },
-    });
-    return {
-      request: {
-        ...req,
-        url: url.toString(),
-        body: new TextEncoder().encode(body),
-      },
-      videoId,
-    };
-  }
-
-  function readVideoId(req) {
-    if (!req.body || req.body.length === 0) {
+    const body = decodeRequestBody(req.body);
+    if (body === null) {
       return null;
     }
     try {
-      const parsed = JSON.parse(new TextDecoder().decode(req.body));
-      const value = parsed && parsed.video_id;
-      return typeof value === 'string' && value.length > 0 ? value : null;
+      const parsed = JSON.parse(body);
+      if (parsed && typeof parsed.video_id === 'string' && parsed.video_id.length > 0) {
+        return parsed.video_id;
+      }
+      const grouped = parsed && parsed.mixed_video_id_map && parsed.mixed_video_id_map['1004'];
+      if (Array.isArray(grouped) && typeof grouped[0] === 'string' && grouped[0].length > 0) {
+        return grouped[0];
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 请求体可能是 gzip 压缩的（V5 播放请求），WebView 内解不开就放弃捕获。 */
+  function decodeRequestBody(bytes) {
+    if (bytes.length > 1 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      return null;
+    }
+    try {
+      return new TextDecoder().decode(bytes);
     } catch {
       return null;
     }
   }
 
   /**
-   * 把新接口的 `data[<vid>].video_model` 提升成旧接口的 `data.video_model`。
+   * 从原始播放响应里取 `video_model` 并缓存 `big_thumbs`。
    *
-   * SDK 读 `data.video_model`，所以要把按 id 分组的那一层拆掉。任何一步不符合
-   * 预期就原样返回，不造半成品响应。
+   * SDK 的 `resolvePlayback` 只返回整理过的结果，不含 `big_thumbs`。
+   * 支持旧接口 `data.video_model`、V5 分组 `data["1004"][episodeId].video_model`
+   * 与 V5 平铺 `data[episodeId].video_model`。
    */
-  function liftVideoModel(response, videoId) {
+  function captureSprite(req, response) {
+    if (typeof req.url !== 'string') {
+      return;
+    }
+    if (req.url.indexOf(VIDEO_MODEL_PATH) < 0 && req.url.indexOf(MULTI_VIDEO_MODEL_PATH) < 0) {
+      return;
+    }
     if (response.body.length === 0) {
-      return response;
+      return;
     }
     const text = decodeBodyText(response);
     if (text === null) {
-      return response;
+      return;
     }
     let payload;
     try {
       payload = JSON.parse(text);
     } catch {
-      return response;
+      return;
     }
-    if (!payload || typeof payload !== 'object') {
-      return response;
-    }
-    const data = payload.data;
+    const data = payload && payload.data;
     if (!data || typeof data !== 'object') {
-      return response;
+      return;
     }
-    const entry = data[videoId];
-    if (!entry || typeof entry !== 'object' || !('video_model' in entry)) {
-      return response;
+    const requestedId = readRequestEpisodeId(req);
+    const found = findVideoModel(data, requestedId);
+    if (found === null) {
+      return;
     }
-
-    const lifted = Object.assign({}, entry);
-    if (typeof lifted.video_model === 'string') {
-      const normalized = normalizeVideoModel(lifted.video_model);
-      if (normalized !== null) {
-        // 顺手把雪碧图元数据存下来：SDK 只拿到整理后的结果，`big_thumbs`
-        // 不会传给它。不在这里存，进度条缩略图就永远拿不到。
-        // `normalizeVideoModel` 返回的是 JSON **字符串**，要再解一次。
-        const sprite = parseSprite(normalized);
-        if (sprite !== null) {
-          // 实测请求体的 `video_id` 就是 episode id，但上游不保证永远相同，
-          // 所以 `episode_id` 也存一份。
-          let episodeId = null;
-          try {
-            episodeId = JSON.parse(normalized).episode_id;
-          } catch {
-            episodeId = null;
-          }
-          rememberSprite(sprite, videoId, typeof episodeId === 'string' ? episodeId : null);
-        }
-        lifted.video_model = normalized;
-      }
+    const sprite = parseSprite(found.raw);
+    if (sprite === null) {
+      return;
     }
-    const next = Object.assign({}, payload, { data: lifted });
-
-    const headers = Object.assign({}, response.headers);
-    // 长度变了，留着旧值会误导下游。
-    delete headers['content-length'];
-    delete headers['Content-Length'];
-    return Object.assign({}, response, {
-      headers,
-      body: new TextEncoder().encode(JSON.stringify(next)),
-    });
+    const responseEpisodeId = readEpisodeIdFromRaw(found.raw);
+    rememberSprite(sprite, found.episodeId, responseEpisodeId);
   }
 
   /**
-   * 兜底：把降级形态的 `video_model` 归一成旧接口形状。
+   * 找出这一集的 `video_model` 字符串。
    *
-   * 保留 `device_platform=android` 时上游返回的就是旧结构，所以正常不会走到。
+   * 兼容旧接口 `data.video_model`、V5 分组 `data["1004"][episodeId].video_model`
+   * 与 V5 平铺 `data[episodeId].video_model`。V5 请求体是 gzip 的，WebView 里
+   * 解不开，所以拿不到请求 id 时从响应里的键或 `episode_id` 反查。
    */
-  function normalizeVideoModel(raw) {
-    let model;
-    try {
-      model = JSON.parse(raw);
-    } catch {
-      return null;
+  function findVideoModel(data, requestedId) {
+    if (typeof data.video_model === 'string') {
+      const episodeId = requestedId !== null ? requestedId : readEpisodeIdFromRaw(data.video_model);
+      if (episodeId !== null) {
+        return { raw: data.video_model, episodeId: episodeId };
+      }
     }
-    if (!model || typeof model !== 'object') {
-      return null;
-    }
-    const list = model.video_list;
-    if (list && typeof list === 'object' && !Array.isArray(list)) {
-      model.video_list = Object.keys(list)
-        .sort((a, b) => numericSuffix(a) - numericSuffix(b))
-        .map((k) => list[k]);
-    }
-    if (Array.isArray(model.video_list)) {
-      for (const item of model.video_list) {
-        if (!item || typeof item !== 'object') {
-          continue;
+    const group = data['1004'];
+    if (group && typeof group === 'object') {
+      if (requestedId !== null && group[requestedId] && typeof group[requestedId] === 'object') {
+        const raw = group[requestedId].video_model;
+        if (typeof raw === 'string') {
+          return { raw: raw, episodeId: requestedId };
         }
-        for (const key of ['main_url', 'backup_url']) {
-          const decoded = decodeUrlField(item[key]);
-          if (decoded !== null) {
-            item[key] = decoded;
-          }
-        }
-        if (Array.isArray(item.backup_url_list)) {
-          item.backup_url_list = item.backup_url_list.map((v) => decodeUrlField(v) || v);
+      }
+      for (const key of Object.keys(group)) {
+        const entry = group[key];
+        if (entry && typeof entry === 'object' && typeof entry.video_model === 'string') {
+          return { raw: entry.video_model, episodeId: key };
         }
       }
     }
-    return JSON.stringify(model);
+    if (requestedId !== null && data[requestedId] && typeof data[requestedId] === 'object') {
+      const raw = data[requestedId].video_model;
+      if (typeof raw === 'string') {
+        return { raw: raw, episodeId: requestedId };
+      }
+    }
+    for (const key of Object.keys(data)) {
+      if (key === 'video_model') {
+        continue;
+      }
+      const entry = data[key];
+      if (entry && typeof entry === 'object' && typeof entry.video_model === 'string') {
+        return { raw: entry.video_model, episodeId: key };
+      }
+    }
+    return null;
   }
 
-  function numericSuffix(key) {
-    const m = /(\d+)$/.exec(key);
-    return m === null ? Number.MAX_SAFE_INTEGER : parseInt(m[1], 10);
-  }
-
-  function decodeUrlField(value) {
-    if (typeof value !== 'string' || value === '') {
-      return null;
-    }
-    if (value.startsWith('http://') || value.startsWith('https://')) {
-      return value;
-    }
+  function readEpisodeIdFromRaw(raw) {
     try {
-      const decoded = atob(value);
-      return decoded.startsWith('http://') || decoded.startsWith('https://') ? decoded : null;
+      const model = JSON.parse(raw);
+      return model && typeof model.episode_id === 'string' && model.episode_id.length > 0 ? model.episode_id : null;
     } catch {
       return null;
     }
@@ -612,11 +570,11 @@
    * 上游 `big_thumbs[0]` 缓存。
    *
    * SDK 的 `resolvePlayback` 只返回整理过的结果，**不包含** `big_thumbs`。
-   * 进度条缩略图必须从原始 `video_model` 响应里取，所以在
-   * `liftVideoModel` 解析响应时顺手存一份。
+   * 进度条缩略图必须从原始播放响应里取，所以在 `captureSprite` 解析响应时
+   * 顺手存一份。
    *
-   * 键是 video id（与 `episode_id` 实测相同，但不保证永远相同），
-   * 两个都存一份（见 `rememberSprite`）。
+   * 键是请求里的 episode id（与响应的 `episode_id` 实测相同，但不保证永远
+   * 相同），两个都存一份（见 `rememberSprite`）。
    */
   const spriteCache = new Map();
 
@@ -676,7 +634,7 @@
   /**
    * 取某集的雪碧图元数据。
    *
-   * 正常路径是缓存命中：页面播放前一定先调过 `playback`，`liftVideoModel`
+   * 正常路径是缓存命中：页面播放前一定先调过 `playback`，`captureSprite`
    * 已经把 `big_thumbs` 存下了。缓存未命中时补一次 `resolvePlayback`——
    * 进度条拖动的 sprite 请求可能先于播放信息到达（前端两个查询独立发起）。
    */
@@ -800,10 +758,7 @@
           status: 200,
           body: {
             items: ((page && page.items) || []).map(toEpisode).filter((e) => e !== null),
-            cursor:
-              page && page.has_more && page.cursor !== undefined && page.cursor !== ''
-                ? page.cursor
-                : null,
+            cursor: page && page.has_more && page.cursor !== undefined && page.cursor !== '' ? page.cursor : null,
           },
         };
       },
@@ -813,10 +768,7 @@
       handle: async (url, m) => {
         const seriesId = decodeURIComponent(m[1]);
         // 与 server 一致：详情 + 全部集数并行取。
-        const [detail, episodes] = await Promise.all([
-          sdkCall('getSeries', seriesId),
-          collectAllEpisodes(seriesId),
-        ]);
+        const [detail, episodes] = await Promise.all([sdkCall('getSeries', seriesId), collectAllEpisodes(seriesId)]);
         if (detail === undefined || detail === null) {
           throw new ApiError(404, '剧集不存在', 'not_found');
         }
@@ -860,7 +812,7 @@
             sections: ((ranking && ranking.contents) || []).map((section) => ({
               id: section.id,
               name: section.name,
-              boards: ((section.boards) || []).map((board) => ({ id: board.id, name: board.name })),
+              boards: (section.boards || []).map((board) => ({ id: board.id, name: board.name })),
             })),
           },
         };
@@ -901,9 +853,10 @@
         // 否则会跳到 `/series/undefined`（同 server 的 `toRandomCandidates`）。
         const ranking = await sdkCall('shortRank');
         const candidates = toRandomCandidates((ranking && ranking.items) || []);
-        const picked = candidates.length === 0
-          ? undefined
-          : candidates[Math.min(Math.floor(Math.random() * candidates.length), candidates.length - 1)];
+        const picked =
+          candidates.length === 0
+            ? undefined
+            : candidates[Math.min(Math.floor(Math.random() * candidates.length), candidates.length - 1)];
         if (picked === undefined) {
           throw new ApiError(404, '排行榜暂时没有可用的剧集', 'no_random');
         }
@@ -943,9 +896,7 @@
             // `/api/sprite-sheet` 在 `shouldInterceptRequest` 里被原生
             // `SpriteHandler` 接管（与 `/api/cover` 同一条路），
             // 所以 `<div background-image>` 能拿到 JPEG。
-            sheetUrls: sprite.urls.map(
-              (u) => '/api/sprite-sheet?url=' + encodeURIComponent(u),
-            ),
+            sheetUrls: sprite.urls.map((u) => '/api/sprite-sheet?url=' + encodeURIComponent(u)),
           },
         };
       },
@@ -965,9 +916,7 @@
         //
         // 转码交给原生 `/api/sprite-sheet`（同源，走 `shouldInterceptRequest`）。
         // 用 `realFetch`：这条路径不经过适配层的路由表，否则会死循环。
-        const response = await realFetch(
-          '/api/sprite-sheet?url=' + encodeURIComponent(sprite.urls[index]),
-        );
+        const response = await realFetch('/api/sprite-sheet?url=' + encodeURIComponent(sprite.urls[index]));
         if (!response.ok) {
           throw new ApiError(502, '雪碧图下载失败 HTTP ' + response.status, 'sprite_failed');
         }
@@ -1148,10 +1097,7 @@
     if (bytes.length > MAX_BYTE_CACHE_BYTES) {
       return;
     }
-    while (
-      (byteCache.size > MAX_BYTE_CACHE || byteCacheBytes > MAX_BYTE_CACHE_BYTES) &&
-      byteCache.size > 1
-    ) {
+    while ((byteCache.size > MAX_BYTE_CACHE || byteCacheBytes > MAX_BYTE_CACHE_BYTES) && byteCache.size > 1) {
       dropByteCache(byteCache.keys().next().value);
     }
   }
@@ -1165,7 +1111,17 @@
     }
     const started = Date.now();
     const raw = await downloadBytes(url);
-    LOG('下载完成 ' + episodeId + ' ' + (definition || 'default') + ' ' + raw.length + 'B ' + (Date.now() - started) + 'ms');
+    LOG(
+      '下载完成 ' +
+        episodeId +
+        ' ' +
+        (definition || 'default') +
+        ' ' +
+        raw.length +
+        'B ' +
+        (Date.now() - started) +
+        'ms',
+    );
 
     const keyHex = contentKey && typeof contentKey.key === 'string' ? contentKey.key : null;
     let bytes = raw;
